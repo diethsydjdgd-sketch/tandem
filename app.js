@@ -281,8 +281,8 @@ function animate() {
   document.body.offsetHeight;
   els.forEach(el => setP(el, prev[el.dataset.id] = +el.dataset.p));
   // numbers roll from their last value to the new one
-  document.querySelectorAll('[data-n]').forEach(el => {
-    const to = +el.dataset.n, from = prevN[el.dataset.id], t0 = performance.now(); prevN[el.dataset.id] = to;
+  document.querySelectorAll('[data-roll]').forEach(el => {
+    const to = +el.dataset.roll, from = prevN[el.dataset.id], t0 = performance.now(); prevN[el.dataset.id] = to;
     if (from == null || Math.round(from) === Math.round(to) || RM) return;
     const f = now => { if (!el.isConnected) return; const k = Math.min(1, (now - t0) / 550); el.textContent = nf(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(f); };
     el.textContent = nf(from); requestAnimationFrame(f);
@@ -301,9 +301,9 @@ function movePill() {
 // ───────── views
 // one ring, split by how much each part counts toward the score: train 40, calories 30, protein 30
 const arc = (id, p, from, share, col) => { const len = RC * share - 28, at = `cx="100" cy="100" r="84" stroke="${col}" stroke-dashoffset="${-(RC * from + 14)}"`; return `<circle ${at} opacity=".2" stroke-dasharray="${len} ${RC}"/><circle class="arc" ${at} data-len="${len}" data-id="${id}" data-p="${p}"/>`; };
-const meter = (id, label, got, goal, col) => `<div><label>${label}</label><div class="bar"><i data-id="${id}" data-p="${goal ? got / goal : 0}" style="background:${col}"></i></div><b class="num"><span data-n="${Math.max(0, goal - got)}" data-id="${id}n">${nf(Math.max(0, goal - got))}</span><small> g left</small></b></div>`;
+const meter = (id, label, got, goal, col) => `<div><label>${label}</label><div class="bar"><i data-id="${id}" data-p="${goal ? got / goal : 0}" style="background:${col}"></i></div><b class="num"><span data-roll="${Math.max(0, goal - got)}" data-id="${id}n">${nf(Math.max(0, goal - got))}</span><small> g left</small></b></div>`;
 const macros = (D, id) => `<div class="macros">${meter(id + 'p', 'Protein', D.e.p, D.t.p, 'var(--pro)')}${meter(id + 'c', 'Carbs', D.e.c, D.t.c, 'var(--dim)')}${meter(id + 'f', 'Fat', D.e.f, D.t.f, 'var(--dim)')}</div>`;
-const left = D => { const l = D.t.kcal - D.e.kcal; return `<p><b class="num big" data-n="${Math.abs(l)}" data-id="kl"${l < 0 ? ' style="color:var(--bad)"' : ''}>${nf(Math.abs(l))}</b> <span class="dim">kcal ${l < 0 ? 'over' : 'left'}</span></p>`; };
+const left = D => { const l = D.t.kcal - D.e.kcal; return `<p><b class="num big" data-roll="${Math.abs(l)}" data-id="kl"${l < 0 ? ' style="color:var(--bad)"' : ''}>${nf(Math.abs(l))}</b> <span class="dim">kcal ${l < 0 ? 'over' : 'left'}</span></p>`; };
 function why(D) {
   const earned = [];
   if (D.ws.length) earned.push(`${nf(D.t.add.kcal - D.t.steps)} from ${esc(D.ws.map(w => w.name).join(' + '))}`);
@@ -352,13 +352,13 @@ const VIEWS = {
     return `<header class="top"><div><p class="eyebrow">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</p><h1>Today</h1></div>
       <button class="icon-btn" data-act="settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button></header>
     <div class="card hero"><div class="rings"><svg viewBox="0 0 200 200" aria-hidden="true">${arc('rt', tp, 0, .4, 'var(--train)')}${arc('rk', D.e.kcal / D.t.kcal, .4, .3, 'var(--fuel)')}${arc('rp', D.pr, .7, .3, 'var(--pro)')}</svg>
-      <div class="mid"><b class="num" data-n="${D.score}" data-id="sc">${D.score}</b><span>Sync</span></div></div>
+      <div class="mid"><b class="num" data-roll="${D.score}" data-id="sc">${D.score}</b><span>Sync</span></div></div>
       <div class="legend"><div><i style="background:var(--train)"></i><b>Train</b><span>${esc(tl)}</span></div><div><i style="background:var(--fuel)"></i><b>Calories</b><span>${nf(D.e.kcal)} / ${nf(D.t.kcal)}</span></div><div><i style="background:var(--pro)"></i><b>Protein</b><span>${nf(D.e.p)} / ${D.t.p} g</span></div></div></div>
     <div class="chips"><button class="chip" data-act="tab" data-t="progress"><b class="num">${st.streak}</b><span>day streak</span></button>
       <button class="chip" data-act="tab" data-t="progress" style="flex:1.6"><b class="num">Lv ${st.lvl} <span style="font-size:.8125rem">${st.title}</span></b><div class="bar"><i data-id="xp" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div></button></div>
     <div class="chips"><button class="chip" data-act="log-sleep"><b class="num">${D.sleep != null ? D.sleep + ' h' : 'Log'}</b><span>${D.sleep < 6 ? 'short night' : 'sleep last night'}</span><div class="bar"><i data-id="sl" data-p="${(D.sleep || 0) / SLEEP_GOAL}" style="background:var(--dim)"></i></div></button>
       <button class="chip" data-act="log-steps"><b class="num">${D.steps != null ? nf(D.steps) : 'Log'}</b><span>steps today</span><div class="bar"><i data-id="sp" data-p="${(D.steps || 0) / STEP_GOAL}" style="background:var(--dim)"></i></div></button></div>
-    <div class="card water"><div><p class="eyebrow">Water</p><p><b class="num"><span data-n="${lb() ? D.water / OZ : D.water}" data-id="wn">${nf(lb() ? D.water / OZ : D.water)}</span> ${lb() ? 'oz' : 'ml'}</b> <span class="dim small">of ${vol(D.wGoal)}${D.ws.length ? ', raised for training' : ''}</span></p></div>
+    <div class="card water"><div><p class="eyebrow">Water</p><p><b class="num"><span data-roll="${lb() ? D.water / OZ : D.water}" data-id="wn">${nf(lb() ? D.water / OZ : D.water)}</span> ${lb() ? 'oz' : 'ml'}</b> <span class="dim small">of ${vol(D.wGoal)}${D.ws.length ? ', raised for training' : ''}</span></p></div>
       <div class="wbtns">${(lb() ? [-8, 8, 16] : [-250, 250, 500]).map(a => `<button data-act="water" data-ml="${lb() ? a * OZ : a}" aria-label="${a < 0 ? 'Remove' : 'Add'} ${Math.abs(a)} ${lb() ? 'ounces' : 'millilitres'}">${a < 0 ? '−' : '+' + a}</button>`).join('')}</div>
       <div class="bar"><i data-id="wa" data-p="${D.water / D.wGoal}" style="background:var(--dim)"></i></div></div>
     ${rf ? `<div class="card refuel"><p class="eyebrow">Post-workout meal · ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min left</p><h3 style="margin-top:6px">${rf.p} g protein + ${rf.c} g carbs</h3><p class="dim small">0.4 g of protein per kg of body weight. ${nf(rf.got)} g in so far. Your total for the day matters more than the exact minute.</p><div class="btns"><button class="btn sm" style="background:var(--fuel)" data-act="log-food">Log refuel meal</button></div></div>` : ''}
