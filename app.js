@@ -66,7 +66,7 @@ const FOODS = [
 
 // ───────── state
 const KEY = 'tandem.v1';
-function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, adapt: 0, adaptAt: null }; }
+function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, adapt: 0, adaptAt: null }; }
 function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY))); } catch { return blank(); } }
 let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Storage is full or blocked, so changes are not being saved'); } };
@@ -98,6 +98,10 @@ const SLEEP_GOAL = 7, STEP_GOAL = 8000;
 // walking costs roughly 0.4 kcal per kg per 1,000 steps above resting. Capped so one huge day can't swing the target.
 const STEP_BASE = { 1.25: 4000, 1.35: 7000, 1.5: 10000 };
 const stepK = d => Math.round(clamp(((S.steps[d] || 0) - STEP_BASE[S.profile.act]) * .0004 * bw(), 0, 400) / 10) * 10;
+// Water from drinks: EFSA's adequate intake is 2.5 L (men) / 2.0 L (women) of total water a day, about 80% of it from drinks.
+// Training adds roughly 0.5 L per hour to cover sweat (ACSM puts typical losses at 0.4 to 0.8 L/h). Stored in ml.
+const waterGoal = ws => Math.round(((S.profile.sex === 'm' ? 2000 : 1600) + ws.reduce((s, w) => s + w.min, 0) / 60 * 500) / 50) * 50;
+const OZ = 29.5735, vol = ml => lb() ? Math.round(ml / OZ) + ' oz' : nf(ml) + ' ml';
 // Under 18s are not put in a deficit.
 const goalOf = () => S.profile.age < 18 && S.profile.goal === 'cut' ? 'maintain' : S.profile.goal;
 function base() {
@@ -137,8 +141,9 @@ function day(d) {
   const score = Math.round((ws.length || !planned ? 40 : 0) + kS * 30 + pr * 30);
   let xp = 5 * Math.min(8, fs.length) + (pr >= 1 ? 30 : 0) + (kOk ? 30 : 0) + (refuel?.hit ? 20 : 0) + (S.weights.some(x => x.date === d) ? 10 : 0);
   for (const x of ws) xp += 50 + 2 * x.sets + 25 * x.prs.length;
-  xp += (sleep >= SLEEP_GOAL ? 15 : 0) + (steps >= STEP_GOAL ? 15 : 0);
-  return { d, ws, t, e, fs, planned, kOk, pr, refuel, score, xp, sleep, steps };
+  const water = S.water[d] || 0, wGoal = waterGoal(ws);
+  xp += (sleep >= SLEEP_GOAL ? 15 : 0) + (steps >= STEP_GOAL ? 15 : 0) + (water >= wGoal ? 15 : 0);
+  return { d, ws, t, e, fs, planned, kOk, pr, refuel, score, xp, sleep, steps, water, wGoal };
 }
 // Everything gamified is derived from the log, so it can never drift out of sync with it.
 function stats() {
@@ -291,7 +296,7 @@ function quests(D) {
   else q.push(['Weigh in', S.weights.some(w => w.date === D.d), 10]);
   q.push([`Hit ${D.t.p} g protein`, D.pr >= 1, 30], ['Land within 10% of your calories', D.kOk, 30]);
   if (D.refuel) q.push([`Eat ${D.refuel.p} g protein within 3 h of training`, D.refuel.hit, 20]);
-  q.push([`Sleep ${SLEEP_GOAL}+ hours`, D.sleep >= SLEEP_GOAL, 15], [`Walk ${nf(STEP_GOAL)} steps`, D.steps >= STEP_GOAL, 15]);
+  q.push([`Sleep ${SLEEP_GOAL}+ hours`, D.sleep >= SLEEP_GOAL, 15], [`Walk ${nf(STEP_GOAL)} steps`, D.steps >= STEP_GOAL, 15], [`Drink ${vol(D.wGoal)} of water`, D.water >= D.wGoal, 15]);
   return q.map(([t, ok, xp]) => `<div class="quest${ok ? ' done' : ''}"><span class="dot">${ok ? CHECK : ''}</span><p>${esc(t)}</p><span class="xp">+${xp} XP</span></div>`).join('');
 }
 const VIEWS = {
@@ -309,6 +314,9 @@ const VIEWS = {
       <button class="chip" data-act="tab" data-t="progress" style="flex:1.6"><b class="num">Lv ${st.lvl} <span style="font-size:.8125rem">${st.title}</span></b><div class="bar"><i data-id="xp" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div></button></div>
     <div class="chips"><button class="chip" data-act="log-sleep"><b class="num">${D.sleep != null ? D.sleep + ' h' : 'Log'}</b><span>${D.sleep < 6 ? 'short night' : 'sleep last night'}</span><div class="bar"><i data-id="sl" data-p="${(D.sleep || 0) / SLEEP_GOAL}" style="background:var(--dim)"></i></div></button>
       <button class="chip" data-act="log-steps"><b class="num">${D.steps != null ? nf(D.steps) : 'Log'}</b><span>steps today</span><div class="bar"><i data-id="sp" data-p="${(D.steps || 0) / STEP_GOAL}" style="background:var(--dim)"></i></div></button></div>
+    <div class="card water"><div><p class="eyebrow">Water</p><p><b class="num">${vol(D.water)}</b> <span class="dim small">of ${vol(D.wGoal)}${D.ws.length ? ', raised for training' : ''}</span></p></div>
+      <div class="wbtns">${(lb() ? [-8, 8, 16] : [-250, 250, 500]).map(a => `<button data-act="water" data-ml="${lb() ? a * OZ : a}" aria-label="${a < 0 ? 'Remove' : 'Add'} ${Math.abs(a)} ${lb() ? 'ounces' : 'millilitres'}">${a < 0 ? '−' : '+' + a}</button>`).join('')}</div>
+      <div class="bar"><i data-id="wa" data-p="${D.water / D.wGoal}" style="background:var(--dim)"></i></div></div>
     ${rf ? `<div class="card refuel"><p class="eyebrow">Post-workout meal · ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min left</p><h3 style="margin-top:6px">${rf.p} g protein + ${rf.c} g carbs</h3><p class="dim small">0.4 g of protein per kg of body weight. ${nf(rf.got)} g in so far. Your total for the day matters more than the exact minute.</p><div class="btns"><button class="btn sm" style="background:var(--fuel)" data-act="log-food">Log refuel meal</button></div></div>` : ''}
     ${trainCard(D)}
     <div class="card" data-act="tab" data-t="fuel"><p class="eyebrow">Fuel</p>${left(D)}<p class="why">${why(D)}</p>${macros(D, 't')}</div>
@@ -342,7 +350,7 @@ const VIEWS = {
     return `<header class="top"><div><p class="eyebrow">${nf(st.xp)} XP total</p><h1>Progress</h1></div></header>
     <div class="card"><p class="eyebrow">Level ${st.lvl}</p><h2>${st.title}</h2><div class="bar" style="margin:14px 0 8px"><i data-id="xp2" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div><p class="dim small">${nf(st.hi - st.xp)} XP to level ${st.lvl + 1}</p></div>
     <div class="chips"><div class="chip"><b class="num">${st.streak}</b><span>day streak</span></div><div class="chip"><b class="num">${st.best}</b><span>best streak</span></div><div class="chip"><b class="num">${st.nW}</b><span>workouts</span></div></div>
-    <div class="chips"><div class="chip"><b class="num">${avg(S.sleep) == null ? '—' : avg(S.sleep).toFixed(1) + ' h'}</b><span>avg sleep · 7 days</span></div><div class="chip"><b class="num">${avg(S.steps) == null ? '—' : nf(avg(S.steps))}</b><span>avg steps · 7 days</span></div></div>
+    <div class="chips"><div class="chip"><b class="num">${avg(S.sleep) == null ? '—' : avg(S.sleep).toFixed(1) + ' h'}</b><span>avg sleep · 7 days</span></div><div class="chip"><b class="num">${avg(S.steps) == null ? '—' : nf(avg(S.steps))}</b><span>avg steps · 7 days</span></div><div class="chip"><b class="num">${avg(S.water) == null ? '—' : vol(avg(S.water))}</b><span>avg water · 7 days</span></div></div>
     <div class="card"><p class="eyebrow" style="margin-bottom:14px">Sync score · last 7 days</p><div class="week">${days.map(d => { const sc = d < S.since ? 0 : day(d).score; return `<div class="${sc >= 70 ? 'ok' : ''}${d === t ? ' now' : ''}"><i style="height:${sc}%"></i><span>${'SMTWTFS'[noon(d).getDay()]}</span></div>`; }).join('')}</div><p class="dim small" style="margin-top:12px">70+ keeps your streak alive.</p></div>
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><p class="eyebrow">Body weight</p><p><b class="num" style="font-size:1.75rem">${wOut(bw())}</b> <span class="dim">${U()}</span></p></div><button class="btn sm ghost" data-act="weigh">Log weight</button></div>${spark}
       <p class="dim small" style="margin-top:10px">${r == null ? 'Weigh in 4+ times across a week and Tandem starts tuning your calories to how your body actually responds.' : `Trend ${r > 0 ? '+' : ''}${wOut(r).toFixed(1)} ${U()}/week.${S.adapt ? ` Calorie base tuned ${S.adapt > 0 ? '+' : ''}${S.adapt} kcal to match.` : ' Your base is on target.'}`}</p></div>
@@ -392,6 +400,7 @@ const SCIENCE = `<details class="sci"><summary>How your numbers are set</summary
   <p><b>Post-workout meal.</b> 0.4 g of protein per kg within about 3 hours. Daily total matters more than timing. <i>Aragon &amp; Schoenfeld 2013</i></p>
   <p><b>Sleep.</b> Goal of 7 hours or more. In a calorie deficit, short sleep shifts weight loss away from fat and toward muscle. <i>Watson 2015; Nedeltcheva 2010</i></p>
   <p><b>Steps.</b> Goal of 8,000 a day, about where the health benefit levels off for most adults. Your daily-activity setting already covers a normal day; steps beyond it add about 0.4 kcal per kg per 1,000 steps, up to 400 kcal. <i>Paluch 2022</i></p>
+  <p><b>Water.</b> 2.0 L a day from drinks for men and 1.6 L for women, plus 0.5 L per hour trained. Thirst is a sound guide for most people; treat this as a floor, not a rule. <i>EFSA 2010; ACSM 2007</i></p>
   <p>These are population estimates, not medical advice.</p></details>`;
 
 // ───────── workout logger
@@ -545,6 +554,7 @@ const ACT = {
   },
   reset() { ask('Erase everything?', 'Your profile, workouts and food log are deleted from this phone. This cannot be undone.', 'Erase', () => { S = blank(); save(); closeAll(); tab = 'today'; render(); }); },
   weigh() { sheet(`<h2>Log weight</h2><p class="dim">Same time each day gives the cleanest trend.</p><div class="field"><input class="inp" id="wv" inputmode="decimal" aria-label="Weight in ${U()}" value="${wOut(bw())}"></div><div class="btns"><button class="btn" data-act="weigh-save">Save</button></div>`); },
+  water(el) { const d = today(); S.water[d] = clamp(Math.round((S.water[d] || 0) + +el.dataset.ml), 0, 10000); save(); render(); },
   'log-sleep'() { sheet(`<h2>Sleep last night</h2><p class="dim">Hours asleep. ${SLEEP_GOAL} or more protects muscle and keeps hunger in check, most of all when losing fat.</p><div class="field"><input class="inp" id="lv" inputmode="decimal" aria-label="Hours slept" value="${S.sleep[today()] ?? ''}" placeholder="7.5"></div><div class="btns"><button class="btn" data-act="log-save" data-k="sleep">Save</button></div>`); },
   'log-steps'() { sheet(`<h2>Steps today</h2><p class="dim">Copy the count from the Health or Fitness app. Steps beyond your usual day raise today's calories.</p><div class="field"><input class="inp" id="lv" inputmode="numeric" aria-label="Steps today" value="${S.steps[today()] ?? ''}" placeholder="${STEP_GOAL}"></div><div class="btns"><button class="btn" data-act="log-save" data-k="steps">Save</button></div>`); },
   'log-save'(el) {
@@ -647,6 +657,7 @@ if (location.hash === '#test') {
   const t = targets([{ ...k }]); ok(t.kcal === b.kcal + 421 && t.c > b.c + 70 && t.p === b.p, 'workout raises calories and carbs, protein holds');
   S.steps[d] = 12000; ok(targets([], d).kcal === b.kcal + 160, '5,000 steps over a 7,000 baseline add 160 kcal at 80 kg');
   S.steps[d] = 6000; ok(targets([], d).kcal === b.kcal, 'steps under the baseline never cut calories'); S.steps = {};
+  ok(waterGoal([]) === 2000 && waterGoal([{ min: 90 }]) === 2750, 'water goal is 2.0 L, plus 0.75 L for a 90 min session');
   S.profile.kg = 140; ok(base().p === Math.round(30 * 1.8 ** 2 * 2.2), 'protein is capped at BMI 30 body weight'); S.profile.kg = 80;
   S.profile.age = 16; ok(base().kcal > b.kcal + 300, 'under 18 gets maintenance, not a deficit'); S.profile.age = 30;
   for (const d of [3, 4, 5, 6]) { // weekly hard sets per session type must give each major muscle 2+ sessions
@@ -668,6 +679,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const swap = () => { if (!SHEETS.length && !document.activeElement?.matches('input')) location.reload(); else pending = true; };
   navigator.serviceWorker.addEventListener('controllerchange', () => had && swap());
   document.addEventListener('visibilitychange', () => pending && document.hidden && location.reload());
-  navigator.serviceWorker.register('sw.js');
+  // An app resumed from the background never navigates, so ask for a new release each time it comes to the front.
+  navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => document.hidden || r.update().catch(() => { })));
 }
 render();

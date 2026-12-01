@@ -74,6 +74,12 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .chip{flex:1;background:var(--card);border-radius:18px;padding:12px 14px;text-align:left;min-width:0}
 .chip b{display:block;font-size:1.125rem}
 .chip span{font-size:.75rem;color:var(--dim)}
+.water{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:14px 18px}
+.water b{font-size:1.25rem}
+.water .bar{grid-column:1/-1;height:5px}
+.wbtns{display:flex;gap:8px}
+.wbtns button{min-width:48px;height:44px;padding:0 10px;border-radius:13px;background:var(--raise);font-family:var(--round);font-weight:650;font-size:.9375rem;transition:transform .1s ease-out}
+.wbtns button:active{transform:scale(.95)}
 .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
 .bar i{display:block;height:100%;border-radius:4px;background:var(--train);transition:width .7s cubic-bezier(.2,.8,.2,1)}
 .chip .bar{height:5px;margin-top:8px}
@@ -217,6 +223,6 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
   <button class="tab" data-act="tab" data-t="fuel"><svg class="i" viewBox="0 0 24 24"><path d="M12 3c.6 3.6 5 5.4 5 10a5 5 0 0 1-10 0c0-2 .9-3.3 2-4.1.2 1.6.9 2.4 1.8 2.7C10.4 9 10.8 5.6 12 3z"/></svg>Fuel</button>
   <button class="tab" data-act="tab" data-t="progress"><svg class="i" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Progress</button>
 </nav>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
