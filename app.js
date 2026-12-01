@@ -661,5 +661,13 @@ if (location.hash === '#test') {
   ok(fits({ kcal: 500, p: 60, f: 10 }, t)[0].f[3] > 20, 'best fit for a protein gap is protein-dense');
   S = keep;
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // An installed web app has no reload button, so load a new release as soon as it's safe: at once if nothing is being typed,
+  // otherwise when the app is next put away. Fires only when sw.js changes, so bump its cache name with every release.
+  const had = !!navigator.serviceWorker.controller; let pending = false;
+  const swap = () => { if (!SHEETS.length && !document.activeElement?.matches('input')) location.reload(); else pending = true; };
+  navigator.serviceWorker.addEventListener('controllerchange', () => had && swap());
+  document.addEventListener('visibilitychange', () => pending && document.hidden && location.reload());
+  navigator.serviceWorker.register('sw.js');
+}
 render();
