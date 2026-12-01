@@ -1,5 +1,5 @@
 // Offline shell: serve from cache, refresh in the background.
-const C = 'tandem-3', A = ['./', 'index.html', 'app.js', 'vendor/zxing.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const C = 'tandem-4', A = ['./', 'index.html', 'app.js', 'vendor/zxing.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(A)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

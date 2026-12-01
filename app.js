@@ -66,7 +66,7 @@ const FOODS = [
 
 // ───────── state
 const KEY = 'tandem.v1';
-function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], adapt: 0, adaptAt: null }; }
+function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, adapt: 0, adaptAt: null }; }
 function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY))); } catch { return blank(); } }
 let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Storage is full or blocked, so changes are not being saved'); } };
@@ -92,6 +92,12 @@ function burn(w) {
   // Deliberately on the low side: these calories are eaten back, and an overestimate would erase a deficit.
   return { kcal: Math.round(cardioK + 3.5 * kg * liftMin / 60), cardioK: Math.round(cardioK), sets, min: Math.round(liftMin + cardioMin) };
 }
+// Sleep: 7+ hours is the adult recommendation (Watson 2015). Steps: benefits level off around 8,000 a day for most adults (Paluch 2022).
+const SLEEP_GOAL = 7, STEP_GOAL = 8000;
+// The daily-activity setting already pays for a typical day's walking. Only steps beyond that add calories:
+// walking costs roughly 0.4 kcal per kg per 1,000 steps above resting. Capped so one huge day can't swing the target.
+const STEP_BASE = { 1.25: 4000, 1.35: 7000, 1.5: 10000 };
+const stepK = d => Math.round(clamp(((S.steps[d] || 0) - STEP_BASE[S.profile.act]) * .0004 * bw(), 0, 400) / 10) * 10;
 // Under 18s are not put in a deficit.
 const goalOf = () => S.profile.age < 18 && S.profile.goal === 'cut' ? 'maintain' : S.profile.goal;
 function base() {
@@ -108,14 +114,15 @@ function base() {
   return { kcal, p: P, f: F, c: Math.max(0, Math.round((kcal - P * 4 - F * 9) / 4)) };
 }
 // Calories burned are added back as fuel: mostly carbs, a little fat. Protein does not move with the session, it is set by body weight.
-function targets(ws) {
-  const b = base(), a = { kcal: 0, p: 0, c: 0, f: 0 };
+function targets(ws, d) {
+  const b = base(), a = { kcal: 0, p: 0, c: 0, f: 0 }, st = d ? stepK(d) : 0;
   for (const w of ws) { const ck = w.cardioK, sk = w.kcal - ck; a.kcal += w.kcal; a.c += (sk * .85 + ck * .9) / 4; a.f += (sk * .15 + ck * .1) / 9; }
+  a.kcal += st; a.c += st * .9 / 4; a.f += st * .1 / 9;
   for (const k in a) a[k] = Math.round(a[k]);
-  return { kcal: b.kcal + a.kcal, p: b.p + a.p, c: b.c + a.c, f: b.f + a.f, base: b, add: a };
+  return { kcal: b.kcal + a.kcal, p: b.p + a.p, c: b.c + a.c, f: b.f + a.f, base: b, add: a, steps: st };
 }
 function day(d) {
-  const ws = S.workouts.filter(w => w.date === d), t = targets(ws), fs = S.food[d] || [], e = { kcal: 0, p: 0, c: 0, f: 0 };
+  const ws = S.workouts.filter(w => w.date === d), t = targets(ws, d), fs = S.food[d] || [], e = { kcal: 0, p: 0, c: 0, f: 0 }, sleep = S.sleep[d], steps = S.steps[d];
   for (const f of fs) for (const k in e) e[k] += f[k];
   const planned = PATTERN[S.profile.days].includes(noon(d).getDay());
   const off = e.kcal ? Math.abs(e.kcal - t.kcal) / t.kcal : 1, kOk = off <= .1;
@@ -130,7 +137,8 @@ function day(d) {
   const score = Math.round((ws.length || !planned ? 40 : 0) + kS * 30 + pr * 30);
   let xp = 5 * Math.min(8, fs.length) + (pr >= 1 ? 30 : 0) + (kOk ? 30 : 0) + (refuel?.hit ? 20 : 0) + (S.weights.some(x => x.date === d) ? 10 : 0);
   for (const x of ws) xp += 50 + 2 * x.sets + 25 * x.prs.length;
-  return { d, ws, t, e, fs, planned, kOk, pr, refuel, score, xp };
+  xp += (sleep >= SLEEP_GOAL ? 15 : 0) + (steps >= STEP_GOAL ? 15 : 0);
+  return { d, ws, t, e, fs, planned, kOk, pr, refuel, score, xp, sleep, steps };
 }
 // Everything gamified is derived from the log, so it can never drift out of sync with it.
 function stats() {
@@ -260,7 +268,10 @@ const meter = (id, label, got, goal, col) => `<div><label>${label}</label><div c
 const macros = (D, id) => `<div class="macros">${meter(id + 'p', 'Protein', D.e.p, D.t.p, 'var(--pro)')}${meter(id + 'c', 'Carbs', D.e.c, D.t.c, 'var(--dim)')}${meter(id + 'f', 'Fat', D.e.f, D.t.f, 'var(--dim)')}</div>`;
 const left = D => { const l = D.t.kcal - D.e.kcal; return `<p><b class="num big"${l < 0 ? ' style="color:var(--bad)"' : ''}>${nf(Math.abs(l))}</b> <span class="dim">kcal ${l < 0 ? 'over' : 'left'}</span></p>`; };
 function why(D) {
-  if (D.ws.length) return `Base ${nf(D.t.base.kcal)} <b>+ ${nf(D.t.add.kcal)} earned from ${esc(D.ws.map(w => w.name).join(' + '))}</b>`;
+  const earned = [];
+  if (D.ws.length) earned.push(`${nf(D.t.add.kcal - D.t.steps)} from ${esc(D.ws.map(w => w.name).join(' + '))}`);
+  if (D.t.steps) earned.push(`${D.t.steps} from extra steps`);
+  if (earned.length) return `Base ${nf(D.t.base.kcal)} <b>+ ${earned.join(' + ')}</b>`;
   if (D.planned) return `Base ${nf(D.t.base.kcal)} · finish ${esc(nextSession())} to unlock about <b>+${estBurn(nextSession())} kcal</b>`;
   return `Rest day · ${nf(D.t.base.kcal)} kcal set for recovery`;
 }
@@ -280,6 +291,7 @@ function quests(D) {
   else q.push(['Weigh in', S.weights.some(w => w.date === D.d), 10]);
   q.push([`Hit ${D.t.p} g protein`, D.pr >= 1, 30], ['Land within 10% of your calories', D.kOk, 30]);
   if (D.refuel) q.push([`Eat ${D.refuel.p} g protein within 3 h of training`, D.refuel.hit, 20]);
+  q.push([`Sleep ${SLEEP_GOAL}+ hours`, D.sleep >= SLEEP_GOAL, 15], [`Walk ${nf(STEP_GOAL)} steps`, D.steps >= STEP_GOAL, 15]);
   return q.map(([t, ok, xp]) => `<div class="quest${ok ? ' done' : ''}"><span class="dot">${ok ? CHECK : ''}</span><p>${esc(t)}</p><span class="xp">+${xp} XP</span></div>`).join('');
 }
 const VIEWS = {
@@ -295,6 +307,8 @@ const VIEWS = {
       <div class="legend"><div><i style="background:var(--train)"></i><b>Train</b><span>${esc(tl)}</span></div><div><i style="background:var(--fuel)"></i><b>Calories</b><span>${nf(D.e.kcal)} / ${nf(D.t.kcal)}</span></div><div><i style="background:var(--pro)"></i><b>Protein</b><span>${nf(D.e.p)} / ${D.t.p} g</span></div></div></div>
     <div class="chips"><button class="chip" data-act="tab" data-t="progress"><b class="num">${st.streak}</b><span>day streak</span></button>
       <button class="chip" data-act="tab" data-t="progress" style="flex:1.6"><b class="num">Lv ${st.lvl} <span style="font-size:.8125rem">${st.title}</span></b><div class="bar"><i data-id="xp" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div></button></div>
+    <div class="chips"><button class="chip" data-act="log-sleep"><b class="num">${D.sleep != null ? D.sleep + ' h' : 'Log'}</b><span>${D.sleep < 6 ? 'short night' : 'sleep last night'}</span><div class="bar"><i data-id="sl" data-p="${(D.sleep || 0) / SLEEP_GOAL}" style="background:var(--dim)"></i></div></button>
+      <button class="chip" data-act="log-steps"><b class="num">${D.steps != null ? nf(D.steps) : 'Log'}</b><span>steps today</span><div class="bar"><i data-id="sp" data-p="${(D.steps || 0) / STEP_GOAL}" style="background:var(--dim)"></i></div></button></div>
     ${rf ? `<div class="card refuel"><p class="eyebrow">Post-workout meal · ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min left</p><h3 style="margin-top:6px">${rf.p} g protein + ${rf.c} g carbs</h3><p class="dim small">0.4 g of protein per kg of body weight. ${nf(rf.got)} g in so far. Your total for the day matters more than the exact minute.</p><div class="btns"><button class="btn sm" style="background:var(--fuel)" data-act="log-food">Log refuel meal</button></div></div>` : ''}
     ${trainCard(D)}
     <div class="card" data-act="tab" data-t="fuel"><p class="eyebrow">Fuel</p>${left(D)}<p class="why">${why(D)}</p>${macros(D, 't')}</div>
@@ -321,12 +335,14 @@ const VIEWS = {
     const st = stats(), t = today(), r = trendRate(S.weights), ws = S.weights.slice(-30), best = {};
     for (const w of S.workouts) for (const e of w.ex) if (!CARDIO[e.n]) for (const s of e.sets) if (s.w && (!best[e.n] || e1rm(s) > e1rm(best[e.n]))) best[e.n] = s;
     const days = [...Array(7)].map((_, i) => addDays(t, i - 6));
+    const avg = o => { const v = days.map(d => o[d]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; }; // logged days only
     let spark = '';
     if (ws.length > 1) { const lo = Math.min(...ws.map(w => w.kg)), hi = Math.max(...ws.map(w => w.kg)), sp = hi - lo || 1;
       spark = `<svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--pro)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${ws.map((w, i) => `${(i / (ws.length - 1) * 300).toFixed(1)},${(62 - (w.kg - lo) / sp * 54).toFixed(1)}`).join(' ')}"/></svg>`; }
     return `<header class="top"><div><p class="eyebrow">${nf(st.xp)} XP total</p><h1>Progress</h1></div></header>
     <div class="card"><p class="eyebrow">Level ${st.lvl}</p><h2>${st.title}</h2><div class="bar" style="margin:14px 0 8px"><i data-id="xp2" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div><p class="dim small">${nf(st.hi - st.xp)} XP to level ${st.lvl + 1}</p></div>
     <div class="chips"><div class="chip"><b class="num">${st.streak}</b><span>day streak</span></div><div class="chip"><b class="num">${st.best}</b><span>best streak</span></div><div class="chip"><b class="num">${st.nW}</b><span>workouts</span></div></div>
+    <div class="chips"><div class="chip"><b class="num">${avg(S.sleep) == null ? '—' : avg(S.sleep).toFixed(1) + ' h'}</b><span>avg sleep · 7 days</span></div><div class="chip"><b class="num">${avg(S.steps) == null ? '—' : nf(avg(S.steps))}</b><span>avg steps · 7 days</span></div></div>
     <div class="card"><p class="eyebrow" style="margin-bottom:14px">Sync score · last 7 days</p><div class="week">${days.map(d => { const sc = d < S.since ? 0 : day(d).score; return `<div class="${sc >= 70 ? 'ok' : ''}${d === t ? ' now' : ''}"><i style="height:${sc}%"></i><span>${'SMTWTFS'[noon(d).getDay()]}</span></div>`; }).join('')}</div><p class="dim small" style="margin-top:12px">70+ keeps your streak alive.</p></div>
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><p class="eyebrow">Body weight</p><p><b class="num" style="font-size:1.75rem">${wOut(bw())}</b> <span class="dim">${U()}</span></p></div><button class="btn sm ghost" data-act="weigh">Log weight</button></div>${spark}
       <p class="dim small" style="margin-top:10px">${r == null ? 'Weigh in 4+ times across a week and Tandem starts tuning your calories to how your body actually responds.' : `Trend ${r > 0 ? '+' : ''}${wOut(r).toFixed(1)} ${U()}/week.${S.adapt ? ` Calorie base tuned ${S.adapt > 0 ? '+' : ''}${S.adapt} kcal to match.` : ' Your base is on target.'}`}</p></div>
@@ -374,7 +390,9 @@ const SCIENCE = `<details class="sci"><summary>How your numbers are set</summary
   <p><b>Programme.</b> Every muscle at least twice a week, sets ended 1–2 reps short of failure, 2.5 minutes rest on heavy compound lifts. <i>Schoenfeld 2016, 2017</i></p>
   <p><b>Progression.</b> Add a rep each session until every set reaches the top of the range, then add weight and start the range again.</p>
   <p><b>Post-workout meal.</b> 0.4 g of protein per kg within about 3 hours. Daily total matters more than timing. <i>Aragon &amp; Schoenfeld 2013</i></p>
-  <p>These are population estimates, not medical advice. Sleep and consistency matter as much as anything here and are not tracked.</p></details>`;
+  <p><b>Sleep.</b> Goal of 7 hours or more. In a calorie deficit, short sleep shifts weight loss away from fat and toward muscle. <i>Watson 2015; Nedeltcheva 2010</i></p>
+  <p><b>Steps.</b> Goal of 8,000 a day, about where the health benefit levels off for most adults. Your daily-activity setting already covers a normal day; steps beyond it add about 0.4 kcal per kg per 1,000 steps, up to 400 kcal. <i>Paluch 2022</i></p>
+  <p>These are population estimates, not medical advice.</p></details>`;
 
 // ───────── workout logger
 let WS = null, tick, restEnd = 0, rung = true, AC, wake;
@@ -400,7 +418,7 @@ function tickFn() {
 function drawWorkout() {
   const a = S.active;
   WS.body.innerHTML = `<div class="wk-head"><div><p class="num" id="wk-time">0:00</p><h2>${esc(a.name)}</h2></div><button class="btn sm" data-act="finish">Finish</button></div>
-  <p class="dim small" style="margin:-6px 0 14px">End each set with 1–2 good reps left. Stopping much earlier makes the set count for less.</p>
+  <p class="dim small" style="margin:-6px 0 14px">End each set with 1–2 good reps left. Stopping much earlier makes the set count for less.${S.sleep[today()] < 6 ? ' You slept under 6 hours, so matching last session is a good result today.' : ''}</p>
   ${a.ex.map((e, i) => {
     const c = CARDIO[e.n], m = EX[e.n] || ['Custom', 8, 12];
     return `<div class="card ex"><div class="ex-head"><div><h3>${esc(e.n)}</h3><p class="dim small">${c ? 'Cardio' : `${m[0]} · ${m[1]}–${m[2]} ${e.n === 'Plank' ? 'sec' : 'reps'}`}</p></div><button class="x" data-act="rm-ex" data-e="${i}" aria-label="Remove ${esc(e.n)}">×</button></div>
@@ -415,14 +433,14 @@ function drawWorkout() {
 }
 function finish() {
   const a = S.active, d = today(); a.end = Date.now();
-  const b = burn(a), before = targets(S.workouts.filter(w => w.date === d));
+  const b = burn(a), before = targets(S.workouts.filter(w => w.date === d), d);
   const ex = a.ex.map(e => ({ n: e.n, sets: e.sets.filter(s => s.done).map(s => ({ w: s.w || 0, r: s.r })) })).filter(e => e.sets.length);
   S.active = null; restEnd = 0;
   if (!ex.length) { save(); WS.close(); return toast('Nothing logged, workout discarded'); }
   const prs = ex.filter(e => { if (CARDIO[e.n]) return false; const old = Math.max(0, ...S.workouts.flatMap(w => w.ex.filter(x => x.n === e.n).flatMap(x => x.sets.map(e1rm)))); return old > 0 && Math.max(...e.sets.map(e1rm)) > old; }).map(e => e.n);
   const w = { id: a.id, name: a.name, date: d, start: a.start, end: a.end, ex, ...b, prs, vol: Math.round(ex.reduce((s, e) => s + (CARDIO[e.n] ? 0 : e.sets.reduce((q, x) => q + x.w * x.r, 0)), 0)) };
   S.workouts.push(w); save(); WS.close();
-  const t = targets(S.workouts.filter(x => x.date === d)), D = day(d), xp = 50 + 2 * w.sets + 25 * prs.length;
+  const t = targets(S.workouts.filter(x => x.date === d), d), D = day(d), xp = 50 + 2 * w.sets + 25 * prs.length;
   sheet(`<p class="eyebrow" style="color:var(--train)">+${xp} XP</p><h2>${esc(w.name)} complete</h2>
     <div class="stats"><div><b class="num">${w.min}</b><span>minutes</span></div><div><b class="num">${w.vol ? nf(wOut(w.vol)) : w.sets || '—'}</b><span>${w.vol ? U() + ' moved' : 'sets'}</span></div><div><b class="num">${nf(w.kcal)}</b><span>kcal burned</span></div></div>
     ${prs.length ? `<div class="card" style="background:var(--raise)"><p class="eyebrow">New personal record${prs.length > 1 ? 's' : ''}</p><p style="margin-top:4px;font-weight:600">${prs.map(esc).join(', ')}</p></div>` : ''}
@@ -527,6 +545,13 @@ const ACT = {
   },
   reset() { ask('Erase everything?', 'Your profile, workouts and food log are deleted from this phone. This cannot be undone.', 'Erase', () => { S = blank(); save(); closeAll(); tab = 'today'; render(); }); },
   weigh() { sheet(`<h2>Log weight</h2><p class="dim">Same time each day gives the cleanest trend.</p><div class="field"><input class="inp" id="wv" inputmode="decimal" aria-label="Weight in ${U()}" value="${wOut(bw())}"></div><div class="btns"><button class="btn" data-act="weigh-save">Save</button></div>`); },
+  'log-sleep'() { sheet(`<h2>Sleep last night</h2><p class="dim">Hours asleep. ${SLEEP_GOAL} or more protects muscle and keeps hunger in check, most of all when losing fat.</p><div class="field"><input class="inp" id="lv" inputmode="decimal" aria-label="Hours slept" value="${S.sleep[today()] ?? ''}" placeholder="7.5"></div><div class="btns"><button class="btn" data-act="log-save" data-k="sleep">Save</button></div>`); },
+  'log-steps'() { sheet(`<h2>Steps today</h2><p class="dim">Copy the count from the Health or Fitness app. Steps beyond your usual day raise today's calories.</p><div class="field"><input class="inp" id="lv" inputmode="numeric" aria-label="Steps today" value="${S.steps[today()] ?? ''}" placeholder="${STEP_GOAL}"></div><div class="btns"><button class="btn" data-act="log-save" data-k="steps">Save</button></div>`); },
+  'log-save'(el) {
+    const k = el.dataset.k, raw = $('#lv').value.replace(/[\s,](?=\d{3}\b)/g, ''), v = num(raw); // "8,432" is a thousands comma, not a decimal
+    if (!raw.trim() || !(v >= 0 && v <= (k === 'sleep' ? 16 : 100000))) return toast(k === 'sleep' ? 'Enter hours, like 7.5' : 'Enter a step count');
+    S[k][today()] = k === 'sleep' ? Math.round(v * 4) / 4 : Math.round(v); save(); closeAll(); render();
+  },
   'weigh-save'() { const kg = wIn(num($('#wv').value)); if (!(kg >= 30 && kg <= 300)) return toast('Check your weight'); logWeight(kg); closeAll(); render(); },
   start(el) {
     if (S.active && S.active.name !== el.dataset.n) toast(`Finish or discard ${S.active.name} first`);
@@ -620,6 +645,8 @@ if (location.hash === '#test') {
   ok(k.kcal === 421 && k.min === 60, `60 min lift + run burns 421 kcal (got ${k.kcal}, ${k.min} min)`);
   ok(burn({ ...w, end: 36e6 }).min === 80, 'a timer left running is capped by sets done');
   const t = targets([{ ...k }]); ok(t.kcal === b.kcal + 421 && t.c > b.c + 70 && t.p === b.p, 'workout raises calories and carbs, protein holds');
+  S.steps[d] = 12000; ok(targets([], d).kcal === b.kcal + 160, '5,000 steps over a 7,000 baseline add 160 kcal at 80 kg');
+  S.steps[d] = 6000; ok(targets([], d).kcal === b.kcal, 'steps under the baseline never cut calories'); S.steps = {};
   S.profile.kg = 140; ok(base().p === Math.round(30 * 1.8 ** 2 * 2.2), 'protein is capped at BMI 30 body weight'); S.profile.kg = 80;
   S.profile.age = 16; ok(base().kcal > b.kcal + 300, 'under 18 gets maintenance, not a deficit'); S.profile.age = 30;
   for (const d of [3, 4, 5, 6]) { // weekly hard sets per session type must give each major muscle 2+ sessions
