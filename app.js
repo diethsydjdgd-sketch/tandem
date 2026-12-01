@@ -105,7 +105,7 @@ const FOODS = [
 
 // ───────── state
 const KEY = 'tandem.v1';
-function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, holiday: false, alerts: false, adapt: 0, adaptAt: null }; }
+function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, photos: [], meals: [], holiday: false, alerts: false, adapt: 0, adaptAt: null }; }
 function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY))); } catch { return blank(); } }
 let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Storage is full or blocked, so changes are not being saved'); } };
@@ -182,7 +182,7 @@ function day(d) {
   let xp = 5 * Math.min(8, fs.length) + (pr >= 1 ? 30 : 0) + (kOk ? 30 : 0) + (refuel?.hit ? 20 : 0) + (S.weights.some(x => x.date === d) ? 10 : 0);
   for (const x of ws) xp += 50 + 2 * x.sets + 25 * x.prs.length;
   const water = S.water[d] || 0, wGoal = waterGoal(ws);
-  xp += (sleep >= SLEEP_GOAL ? 15 : 0) + (steps >= STEP_GOAL ? 15 : 0) + (water >= wGoal ? 15 : 0);
+  xp += (sleep >= SLEEP_GOAL ? 15 : 0) + (steps >= STEP_GOAL ? 15 : 0) + (water >= wGoal ? 15 : 0) + (S.photos.some(p => p.date === d) ? 20 : 0);
   return { d, ws, t, e, fs, planned, kOk, pr, refuel, score, xp, sleep, steps, water, wGoal };
 }
 // Everything gamified is derived from the log, so it can never drift out of sync with it.
@@ -346,7 +346,7 @@ function movePill() {
 const arc = (id, p, from, share, col) => { const len = RC * share - 28, at = `cx="100" cy="100" r="84" stroke="${col}" stroke-dashoffset="${-(RC * from + 14)}"`; return `<circle ${at} opacity=".2" stroke-dasharray="${len} ${RC}"/><circle class="arc" ${at} data-len="${len}" data-id="${id}" data-p="${p}"/>`; };
 const meter = (id, label, got, goal, col) => `<div><label>${label}</label><div class="bar"><i data-id="${id}" data-p="${goal ? got / goal : 0}" style="background:${col}"></i></div><b class="num"><span data-roll="${Math.max(0, goal - got)}" data-id="${id}n">${nf(Math.max(0, goal - got))}</span><small> g left</small></b></div>`;
 const macros = (D, id) => `<div class="macros">${meter(id + 'p', 'Protein', D.e.p, D.t.p, 'var(--pro)')}${meter(id + 'c', 'Carbs', D.e.c, D.t.c, 'var(--dim)')}${meter(id + 'f', 'Fat', D.e.f, D.t.f, 'var(--dim)')}</div>`;
-const left = D => { const l = D.t.kcal - D.e.kcal; return `<p><b class="num big" data-roll="${Math.abs(l)}" data-id="kl"${l < 0 ? ' style="color:var(--bad)"' : ''}>${nf(Math.abs(l))}</b> <span class="dim">kcal ${l < 0 ? 'over' : 'left'}</span></p>`; };
+const left = D => { const l = D.t.kcal - D.e.kcal; return `<p><b class="num big" data-roll="${Math.abs(l)}" data-id="kl">${nf(Math.abs(l))}</b> <span class="dim">kcal ${l < 0 ? 'over' : 'left'}</span></p>`; };
 function why(D) {
   const earned = [];
   if (D.ws.length) earned.push(`${nf(D.t.add.kcal - D.t.steps)} from ${esc(D.ws.map(w => w.name).join(' + '))}`);
@@ -423,7 +423,7 @@ const VIEWS = {
     <div class="card">${left(D)}<p class="why">${why(D)}</p><div class="bar" style="margin-bottom:18px"><i data-id="fk" data-p="${D.e.kcal / D.t.kcal}" style="background:var(--fuel)"></i></div>${macros(D, 'f')}</div>
     <button class="btn" data-act="log-food">+ Log food</button>
     ${fit.length ? `<p class="eyebrow sect">Best fits for what's left</p><div class="fits">${fit.map(x => `<button class="fit" data-act="food" data-n="${esc(x.f[0])}" data-s="${x.s}"><b>${esc(x.f[0])}</b><span>${x.s} × ${esc(x.f[1])}</span><br><span><b class="num" style="display:inline;color:var(--tx)">${nf(x.s * x.f[2])}</b> kcal · ${nf(x.s * x.f[3])} g protein</span></button>`).join('')}</div>` : ''}
-    <p class="eyebrow sect">Eaten today</p>
+    <div class="sect" style="display:flex;justify-content:space-between;align-items:center"><p class="eyebrow">Eaten today</p>${D.fs.length > 1 ? `<button class="link" data-act="meal-save">Save as a meal</button>` : ''}</div>
     ${D.fs.length ? `<div class="list">${D.fs.map((f, i) => `<button class="row" data-act="rm-food" data-i="${i}"><div><b>${esc(f.n)}</b><span>${f.s} × ${esc(f.sv)} · P ${nf(f.p)} · C ${nf(f.c)} · F ${nf(f.f)}</span></div><em>${nf(f.kcal)}</em></button>`).join('')}</div>`
       : `<div class="card empty">Nothing logged yet.${y?.length ? `<div class="btns"><button class="btn ghost" data-act="repeat">Repeat yesterday (${y.length} items)</button></div>` : ''}</div>`}`;
   },
@@ -432,6 +432,9 @@ const VIEWS = {
     for (const w of S.workouts) for (const e of w.ex) if (!CARDIO[e.n]) for (const s of e.sets) if (s.w && (!best[e.n] || e1rm(s) > e1rm(best[e.n]))) best[e.n] = s;
     const days = [...Array(7)].map((_, i) => addDays(t, i - 6));
     const avg = o => { const v = days.map(d => o[d]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; }; // logged days only
+    const wk = days.map(day), fed = wk.filter(D => D.e.kcal > 0), mb = measured(), vol7 = {};
+    // hard sets per muscle over the last 7 days, counted by each lift's main muscle
+    for (const w of S.workouts) if (w.date > addDays(t, -7)) for (const e of w.ex) if (!CARDIO[e.n]) { const m = (EX[e.n] || ['Other'])[0]; vol7[m] = (vol7[m] || 0) + e.sets.length; }
     let spark = '';
     if (ws.length > 1) { const lo = Math.min(...ws.map(w => w.kg)), hi = Math.max(...ws.map(w => w.kg)), sp = hi - lo || 1;
       spark = `<svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--pro)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${ws.map((w, i) => `${(i / (ws.length - 1) * 300).toFixed(1)},${(62 - (w.kg - lo) / sp * 54).toFixed(1)}`).join(' ')}"/></svg>`; }
@@ -439,9 +442,14 @@ const VIEWS = {
     <div class="card"><p class="eyebrow">Level ${st.lvl}</p><h2>${st.title}</h2><div class="bar" style="margin:14px 0 8px"><i data-id="xp2" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div><p class="dim small">${nf(st.hi - st.xp)} XP to level ${st.lvl + 1}</p></div>
     <div class="chips"><div class="chip"><b class="num">${st.streak}</b><span>day streak</span></div><div class="chip"><b class="num">${st.best}</b><span>best streak</span></div><div class="chip"><b class="num">${st.nW}</b><span>workouts</span></div></div>
     <div class="chips"><div class="chip"><b class="num">${avg(S.sleep) == null ? '—' : avg(S.sleep).toFixed(1) + ' h'}</b><span>avg sleep · 7 days</span></div><div class="chip"><b class="num">${avg(S.steps) == null ? '—' : nf(avg(S.steps))}</b><span>avg steps · 7 days</span></div><div class="chip"><b class="num">${avg(S.water) == null ? '—' : vol(avg(S.water))}</b><span>avg water · 7 days</span></div></div>
+    <div class="chips"><div class="chip"><b class="num">${fed.length ? nf(fed.reduce((s, D) => s + D.e.kcal, 0) / fed.length) : '—'}</b><span>avg kcal · target ${nf(wk.reduce((s, D) => s + D.t.kcal, 0) / 7)}</span></div><div class="chip"><b class="num">${wk.filter(D => D.pr >= 1).length} / 7</b><span>protein days</span></div><div class="chip"><b class="num">${wk.filter(D => D.ws.length).length} / ${wk.filter(D => D.planned).length}</b><span>sessions this week</span></div></div>
     <div class="card"><p class="eyebrow" style="margin-bottom:14px">Sync score · last 7 days</p><div class="week">${days.map(d => { const sc = d < S.since ? 0 : day(d).score; return `<div class="${sc >= 70 ? 'ok' : ''}${d === t ? ' now' : ''}"><i style="height:${sc}%"></i><span>${'SMTWTFS'[noon(d).getDay()]}</span></div>`; }).join('')}</div><p class="dim small" style="margin-top:12px">70+ keeps your streak alive.</p></div>
+    ${Object.keys(vol7).length ? `<div class="card"><p class="eyebrow" style="margin-bottom:12px">Sets per muscle · last 7 days</p>${Object.entries(vol7).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<div class="volr"><span>${esc(m)}</span><div class="bar"><i data-id="v${esc(m)}" data-p="${n / 20}"${n >= 10 ? '' : ' style="background:var(--dim)"'}></i></div><b class="num">${n}</b></div>`).join('')}<p class="dim small" style="margin-top:12px">The line marks 10. Around 10 to 20 hard sets a week per muscle is where most growth happens; bars turn green once a muscle gets there.</p></div>` : ''}
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><p class="eyebrow">Body weight</p><p><b class="num" style="font-size:1.75rem">${wOut(bw())}</b> <span class="dim">${U()}</span></p></div><button class="btn sm ghost" data-act="weigh">Log weight</button></div>${spark}
-      <p class="dim small" style="margin-top:10px">${r == null ? 'Weigh in 4+ times across a week and Tandem starts tuning your calories to how your body actually responds.' : `Trend ${r > 0 ? '+' : ''}${wOut(r).toFixed(1)} ${U()}/week.${S.adapt ? ` Calorie base tuned ${S.adapt > 0 ? '+' : ''}${S.adapt} kcal to match.` : ' Your base is on target.'}`}</p></div>
+      <p class="dim small" style="margin-top:10px">${r == null ? 'Weigh in 4+ times across a week and Tandem starts tuning your calories to how your body actually responds.' : `Trend ${r > 0 ? '+' : ''}${wOut(r).toFixed(1)} ${U()}/week.${S.adapt ? ` Calorie base tuned ${S.adapt > 0 ? '+' : ''}${S.adapt} kcal to match.` : ' Your base is on target.'}`}${mb ? ` Measured burn: about ${nf(mb.kcal)} kcal a day, from ${mb.n} days of logging and how your weight moved.` : ''}</p></div>
+    <p class="eyebrow sect">Progress photos</p><div class="card">${S.photos.length ? `<div class="phg">${S.photos.slice().reverse().map(p => `<button data-act="photo" data-id="${p.id}" aria-label="Photo, ${dlabel(p)}"><img data-ph="${p.id}" alt=""><span>${noon(p.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></button>`).join('')}</div>` : `<p class="dim small">One photo a week in the same light and pose shows changes the scale misses.</p>`}
+      <div class="btns"><label class="btn${S.photos.length ? ' ghost' : ''}">Add photo<input class="vh" type="file" id="ph" accept="image/*"></label>${S.photos.length > 1 ? `<button class="btn" data-act="cmp" data-a="${S.photos[0].id}" data-b="${S.photos[S.photos.length - 1].id}">Compare</button>` : ''}</div>
+      <p class="dim small" style="margin-top:12px">Photos stay on this phone. They are never uploaded and are not part of Export.</p></div>
     <p class="eyebrow sect">Milestones</p><div class="card">${miles(st).map(([n, have, need]) => `<div class="quest ms${have >= need ? ' done' : ''}"><span class="dot">${have >= need ? CHECK : ''}</span><p>${n}</p><span class="xp">${nf(Math.min(have, need))} / ${nf(need)}</span></div>`).join('')}</div>
     ${Object.keys(best).length ? `<p class="eyebrow sect">Personal bests</p><div class="list">${Object.entries(best).map(([n, s]) => `<div class="row"><div><b>${esc(n)}</b><span>est. 1RM ${wOut(e1rm(s))} ${U()}</span></div><em>${wOut(s.w)} × ${s.r}</em></div>`).join('')}</div>` : ''}
     <p class="eyebrow sect">History</p>${S.workouts.length ? `<div class="list">${S.workouts.slice(-10).reverse().map(w => `<div class="row"><div><b>${esc(w.name)}${w.home ? ' · at home' : ''}</b><span>${noon(w.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${doneLine(w)}${w.prs.length ? ' · PR' : ''}</span></div></div>`).join('')}</div>` : `<div class="card empty">Your first workout will show up here.</div>`}`;
@@ -454,7 +462,7 @@ function render() {
   if (!S.profile) { v.innerHTML = `<div class="brand"><h1>Tandem</h1><p>Your training sets your calorie and macro targets. A few details and today's plan is ready.</p></div>${profileForm()}`; return; }
   v.innerHTML = VIEWS[tab]();
   tabs.querySelectorAll('.tab').forEach(b => b.dataset.t === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  animate(); movePill(); celebrate();
+  animate(); movePill(); celebrate(); hydrate();
 }
 
 // ───────── profile
@@ -485,6 +493,8 @@ const SCIENCE = `<details class="sci"><summary>How your numbers are set</summary
   <p><b>Training calories.</b> Energy costs from the Compendium of Physical Activities, minus what you would burn resting, kept conservative and added back as carbs and a little fat. <i>Ainsworth 2011</i></p>
   <p><b>Programme.</b> Every muscle at least twice a week, sets ended 1–2 reps short of failure, 2.5 minutes rest on heavy compound lifts. <i>Schoenfeld 2016, 2017</i></p>
   <p><b>Progression.</b> Add a rep each session until every set reaches the top of the range, then add weight and start the range again.</p>
+  <p><b>Weekly volume.</b> Progress counts hard sets per muscle against the 10-plus a week linked to more growth. <i>Schoenfeld 2017</i></p>
+  <p><b>Measured burn.</b> Once a week of food logs and weigh-ins exists, your real daily burn is worked out from what you ate and how your weight moved, the same idea MacroFactor uses. It is shown for reference; targets still follow the weekly tuning.</p>
   <p><b>Stalls.</b> If your best set on a lift has not moved in three sessions, the weight drops 10% so you can build back past it. This is standard coaching practice more than a tested result.</p>
   <p><b>Short on time.</b> A trimmed session keeps the first, biggest lifts and cuts sets before it cuts lifts.</p>
   <p><b>Holiday mode.</b> Each lift is swapped for a no-equipment move for the same muscle, taken close to failure at higher reps, which builds muscle about as well as heavy loads. A fat-loss phase pauses at maintenance calories, and the weekly calorie tuning waits until you are back. <i>Schoenfeld 2017; Byrne 2018</i></p>
@@ -493,6 +503,31 @@ const SCIENCE = `<details class="sci"><summary>How your numbers are set</summary
   <p><b>Steps.</b> Goal of 8,000 a day, about where the health benefit levels off for most adults. Your daily-activity setting already covers a normal day; steps beyond it add about 0.4 kcal per kg per 1,000 steps, up to 400 kcal. <i>Paluch 2022</i></p>
   <p><b>Water.</b> 2.0 L a day from drinks for men and 1.6 L for women, plus 0.5 L per hour trained. Thirst is a sound guide for most people; treat this as a floor, not a rule. <i>EFSA 2010; ACSM 2007</i></p>
   <p>These are population estimates, not medical advice.</p></details>`;
+
+// ───────── progress photos. The pixels live in IndexedDB on this phone; S.photos keeps only the date and weight.
+const idb = (mode, fn) => new Promise((ok, no) => {
+  const o = indexedDB.open('tandem', 1); o.onupgradeneeded = () => o.result.createObjectStore('photos'); o.onerror = () => no(o.error);
+  o.onsuccess = () => { const tx = o.result.transaction('photos', mode), r = fn(tx.objectStore('photos')); tx.oncomplete = () => { o.result.close(); ok(r.result); }; tx.onerror = () => no(tx.error); };
+});
+const PURL = {}, dlabel = p => `${noon(p.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${wOut(p.kg)} ${U()}`;
+const photoURL = async id => PURL[id] ||= URL.createObjectURL(await idb('readonly', s => s.get(id)));
+function hydrate() { document.querySelectorAll('img[data-ph]:not([src])').forEach(async i => { try { i.src = await photoURL(+i.dataset.ph); } catch { i.alt = 'Photo unavailable'; } }); }
+async function addPhoto(file) { // shrunk to 1400 px on the long side: sharp on a phone, about 200 KB each
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = bmp.width * k; c.height = bmp.height * k; c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85)), id = Date.now();
+    await idb('readwrite', s => s.put(blob, id)); S.photos.push({ id, date: today(), kg: bw() }); save();
+    navigator.storage?.persist?.(); toast('Photo saved'); render();
+  } catch { toast('That photo could not be saved'); }
+}
+// Calorie burn measured the way MacroFactor does it: what you ate, minus what your weight trend says you stored or lost.
+// Only days logged to at least 60% of target count, so half-logged days don't drag the figure down.
+function measured() {
+  const r = trendRate(S.weights), t = today(), ks = []; if (r == null) return null;
+  for (let i = 1; i <= 14; i++) { const D = day(addDays(t, -i)); if (D.e.kcal >= .6 * D.t.kcal) ks.push(D.e.kcal); }
+  return ks.length < 7 ? null : { kcal: Math.round((ks.reduce((a, b) => a + b) / ks.length - r * 1100) / 10) * 10, n: ks.length };
+}
 
 // ───────── workout logger
 let WS = null, tick, restEnd = 0, restTotal = 1, rung = true, AC, wake;
@@ -643,7 +678,8 @@ function drawFoods(q) {
   const row = f => foodRow(f, `data-n="${esc(f[0])}"`);
   const rec = q ? [] : [...new Set(Object.keys(S.food).sort().slice(-14).reverse().flatMap(d => S.food[d].map(f => f.n).reverse()))].map(n => all.find(f => f[0] === n)).filter(Boolean).slice(0, 5);
   const list = all.filter(f => f[0].toLowerCase().includes(q));
-  $('#flist').innerHTML = (rec.length ? `<p class="eyebrow sect">Recent</p><div class="list">${rec.map(row).join('')}</div>` : '')
+  const meals = q ? '' : S.meals.map((m, i) => `<div class="row"><button class="grow" data-act="meal-log" data-i="${i}"><b>${esc(m.n)}</b><span>${m.items.length} items · ${nf(m.items.reduce((s, f) => s + f.kcal, 0))} kcal · P ${nf(m.items.reduce((s, f) => s + f.p, 0))}</span></button><button class="x" style="margin:0" data-act="meal-rm" data-i="${i}" aria-label="Delete the meal ${esc(m.n)}">×</button></div>`).join('');
+  $('#flist').innerHTML = (meals ? `<p class="eyebrow sect">Your meals</p><div class="list">${meals}</div>` : '') + (rec.length ?`<p class="eyebrow sect">Recent</p><div class="list">${rec.map(row).join('')}</div>` : '')
     + `<p class="eyebrow sect">${q ? 'Results' : 'All foods'}</p><div class="list"><button class="row" data-act="quick"><div><b>Quick add${q ? ` “${esc(q)}”` : ''}</b><span>Enter calories and macros yourself</span></div><em class="dim">+</em></button>${list.map(row).join('')}</div>`;
 }
 function logFood(f, s) {
@@ -675,7 +711,40 @@ const ACT = {
     if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => { });
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
   },
-  reset() { ask('Erase everything?', 'Your profile, workouts and food log are deleted from this phone. This cannot be undone.', 'Erase', () => { S = blank(); save(); closeAll(); tab = 'today'; render(); }); },
+  reset() { ask('Erase everything?', 'Your profile, workouts and food log are deleted from this phone. This cannot be undone.', 'Erase', () => { S = blank(); save(); indexedDB.deleteDatabase('tandem'); closeAll(); tab = 'today'; render(); }); },
+  // Saved meals: pick foods from today's log once, then log them all again in one tap.
+  'meal-save'() {
+    const fs = S.food[today()] || [], now = Date.now();
+    sheet(`<h2>Save as a meal</h2><form><div class="field"><label for="mn">Name</label><input class="inp" id="mn" name="n" placeholder="Usual breakfast" autocomplete="off"></div>
+      <div class="list" style="margin-top:14px">${fs.map((f, i) => `<label class="row"><input type="checkbox" name="i" value="${i}"${now - f.t < 54e5 ? ' checked' : ''}><div><b>${esc(f.n)}</b><span>${f.s} × ${esc(f.sv)} · ${nf(f.kcal)} kcal</span></div></label>`).join('')}</div>
+      <div class="btns"><button type="button" class="btn" data-act="meal-keep">Save meal</button></div></form>`, { full: true });
+  },
+  'meal-keep'(el) {
+    const fd = new FormData(el.form), n = fd.get('n').trim(), fs = S.food[today()] || [], items = fd.getAll('i').map(i => { const { t, ...f } = fs[i]; return f; });
+    if (!n) return toast('Give the meal a name'); if (!items.length) return toast('Tick at least one food');
+    S.meals = S.meals.filter(m => m.n !== n); S.meals.unshift({ n, items }); save(); closeAll(); toast(`${n} saved. Find it under Log food.`);
+  },
+  'meal-log'(el) { const m = S.meals[el.dataset.i], t = Date.now(); (S.food[today()] ||= []).push(...m.items.map((f, i) => ({ ...f, t: t + i }))); save(); closeAll(); tab = 'fuel'; toast(`${m.n} logged`); render(); },
+  'meal-rm'(el) { const m = S.meals[el.dataset.i]; ask(`Delete ${m.n}?`, 'The saved meal is removed. Anything already logged stays.', 'Delete', () => { S.meals = S.meals.filter(x => x !== m); save(); drawFoods($('#fq')?.value || ''); }); },
+  photo(el) {
+    const p = S.photos.find(x => x.id === +el.dataset.id), first = S.photos[0];
+    sheet(`<div class="cmp"><img data-ph="${p.id}" alt="Progress photo, ${dlabel(p)}"></div><p class="eyebrow" style="margin-top:12px">${dlabel(p)}</p>
+      <div class="btns">${first !== p ? `<button class="btn" data-act="cmp" data-a="${first.id}" data-b="${p.id}">Compare with first</button>` : ''}<button class="btn danger" data-act="photo-rm" data-id="${p.id}">Delete</button></div>`, { full: true });
+    hydrate();
+  },
+  cmp(el) {
+    const a = S.photos.find(x => x.id === +el.dataset.a), b = S.photos.find(x => x.id === +el.dataset.b); closeAll();
+    const s = sheet(`<h2>Then and now</h2><div class="cmp" id="cmp" style="margin-top:10px"><img data-ph="${b.id}" alt="${dlabel(b)}"><div class="cmp-a"><img data-ph="${a.id}" alt="${dlabel(a)}"></div><i class="cmp-h"></i><span class="cmp-l">${dlabel(a)}</span><span class="cmp-r">${dlabel(b)}</span></div>
+      <p class="dim small" style="margin-top:10px">Drag across the photo. ${a.kg !== b.kg ? `${wOut(Math.abs(b.kg - a.kg))} ${U()} ${b.kg < a.kg ? 'down' : 'up'} between them.` : ''}</p>`, { full: true });
+    hydrate();
+    // the divider tracks the finger 1:1 from wherever it lands
+    const box = $('#cmp', s.el), set = x => { const r = box.getBoundingClientRect(); box.style.setProperty('--x', clamp((x - r.left) / r.width, 0, 1) * 100 + '%'); };
+    box.onpointerdown = e => { box.setPointerCapture(e.pointerId); set(e.clientX); }; box.onpointermove = e => e.buttons && set(e.clientX);
+  },
+  'photo-rm'(el) {
+    const id = +el.dataset.id;
+    ask('Delete this photo?', 'It is removed from this phone and cannot be recovered.', 'Delete', async () => { await idb('readwrite', s => s.delete(id)).catch(() => { }); S.photos = S.photos.filter(p => p.id !== id); save(); closeAll(); render(); });
+  },
   weigh() { sheet(`<h2>Log weight</h2><p class="dim">Same time each day gives the cleanest trend.</p><div class="field"><input class="inp" id="wv" inputmode="decimal" aria-label="Weight in ${U()}" value="${wOut(bw())}"></div><div class="btns"><button class="btn" data-act="weigh-save">Save</button></div>`); },
   water(el) { haptic(); const d = today(); S.water[d] = clamp(Math.round((S.water[d] || 0) + +el.dataset.ml), 0, 10000); save(); render(); },
   'log-sleep'() { sheet(`<h2>Sleep last night</h2><p class="dim">Hours asleep. ${SLEEP_GOAL} or more protects muscle and keeps hunger in check, most of all when losing fat.</p><div class="field"><input class="inp" id="lv" inputmode="decimal" aria-label="Hours slept" value="${S.sleep[today()] ?? ''}" placeholder="7.5"></div><div class="btns"><button class="btn" data-act="log-save" data-k="sleep">Save</button></div>`); },
@@ -783,9 +852,11 @@ document.addEventListener('change', e => {
     if (toLb && cm) { const i = Math.round(cm / 2.54); f.ft.value = Math.floor(i / 12); f.inch.value = i % 12; }
     if (!toLb && ft) f.cm.value = Math.round((ft * 12 + (num(f.inch.value) || 0)) * 2.54);
   } else if (t.id === 'scan' && t.files[0]) { scan(t.files[0]); t.value = ''; }
-  else if (t.id === 'imp' && t.files[0]) t.files[0].text().then(x => {
+  else if (t.id === 'ph' && t.files[0]) { addPhoto(t.files[0]); t.value = ''; }
+  else if (t.id === 'imp' && t.files[0]) t.files[0].text().then(async x => {
     const d = JSON.parse(x); if (!d.profile || !Array.isArray(d.workouts)) throw 0;
-    S = Object.assign(blank(), d); save(); closeAll(); render(); toast('Data restored');
+    const have = await idb('readonly', st => st.getAllKeys()).catch(() => []); // a backup lists photos but cannot carry them
+    S = Object.assign(blank(), d); S.photos = S.photos.filter(ph => have.includes(ph.id)); save(); closeAll(); render(); toast('Data restored');
   }).catch(() => toast('That file is not a Tandem backup'));
 });
 // Coming back to the app: refresh for a new day, but never while a form is on screen (re-rendering would wipe what was typed).
@@ -813,6 +884,10 @@ if (location.hash === '#test') {
   const flat = { ex: [{ n: 'Squat', sets: [{ w: 100, r: 5 }, { w: 100, r: 5 }] }] }; S.workouts = [flat, flat, flat];
   ok(mkEx('Squat', 2).hint === 'deload' && mkEx('Squat', 2).sets[0].w === 90, 'three flat sessions drop the weight 10%');
   S.workouts = [flat, flat, { ex: [{ n: 'Squat', sets: [{ w: 100, r: 6 }, { w: 100, r: 6 }] }] }]; ok(mkEx('Squat', 2).hint === 'rep', 'a session that improved is not a stall'); S.workouts = [];
+  { // ate 2,400 a day for 10 days while losing 0.35 kg a week: burn is 2,400 + 0.35 x 1,100 = 2,785
+    S.weights = [0, 3, 6, 9].map(i => ({ date: addDays(d, i - 9), kg: 80 - i * .05 })); for (let i = 1; i <= 10; i++) S.food[addDays(d, -i)] = [{ kcal: 2400, p: 180, c: 0, f: 0, t: 0 }];
+    const m = measured(); ok(m && m.n === 10 && Math.abs(m.kcal - 2785) <= 10, `measured burn reads 2,785 kcal (got ${m && m.kcal})`); S.weights = []; S.food = {};
+  }
   ok(waterGoal([]) === 2000 && waterGoal([{ min: 90 }]) === 2750, 'water goal is 2.0 L, plus 0.75 L for a 90 min session');
   S.profile.kg = 140; ok(base().p === Math.round(30 * 1.8 ** 2 * 2.2), 'protein is capped at BMI 30 body weight'); S.profile.kg = 80;
   S.profile.age = 16; ok(base().kcal > b.kcal + 300, 'under 18 gets maintenance, not a deficit'); S.profile.age = 30;

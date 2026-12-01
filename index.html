@@ -120,6 +120,27 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .sw.on{background:var(--train)}
 .sw.on::after{transform:translateX(20px)}
 .row.alert{background:#222226;border-radius:17px;padding:10px 14px;margin:0 auto 12px;border:0}
+.link{color:var(--train);font-size:.8125rem;font-weight:650;min-height:44px;padding:0 4px}
+.grow{flex:1;min-width:0;text-align:left}
+input[type=checkbox]:not([switch]){flex:none;width:26px;height:26px;border-radius:8px;border:2px solid var(--faint);background:none;transition:background .15s,border-color .15s}
+input[type=checkbox]:not([switch]):checked{background:var(--train) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0d04' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/70% no-repeat;border-color:var(--train)}
+.volr{display:grid;grid-template-columns:92px 1fr 26px;gap:10px;align-items:center;margin-top:9px;font-size:.875rem}
+.volr span{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.volr b{text-align:right}
+.volr .bar{position:relative}
+.volr .bar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--bg)}
+.phg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.phg button{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:var(--raise);transition:transform .1s ease-out}
+.phg button:active{transform:scale(.96)}
+.phg img,.cmp img{width:100%;height:100%;object-fit:cover;display:block}
+.phg span,.cmp-l,.cmp-r{position:absolute;left:6px;bottom:6px;font-size:.6875rem;font-weight:650;background:rgba(0,0,0,.6);padding:2px 7px;border-radius:7px}
+.cmp{position:relative;aspect-ratio:3/4;max-height:62vh;margin-left:auto;margin-right:auto;border-radius:20px;overflow:hidden;background:#000;touch-action:none;--x:50%}
+.cmp img{position:absolute;inset:0}
+.cmp-a{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+.cmp-h{position:absolute;top:0;bottom:0;left:var(--x);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 10px rgba(0,0,0,.6);pointer-events:none}
+.cmp-h::after{content:"";position:absolute;top:50%;left:50%;width:36px;height:36px;margin:-18px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.5)}
+.cmp-l,.cmp-r{left:10px;bottom:10px;font-size:.75rem}
+.cmp-r{left:auto;right:10px}
 .search{display:flex;gap:8px;margin-top:8px}
 .search .inp{flex:1;min-width:0}
 .scan{width:52px;height:52px;flex:none;border-radius:15px;background:var(--train);color:#0b0d04;display:grid;place-items:center;cursor:pointer}
@@ -249,6 +270,6 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
   <button class="tab" data-act="tab" data-t="fuel"><svg class="i" viewBox="0 0 24 24"><path d="M12 3c.6 3.6 5 5.4 5 10a5 5 0 0 1-10 0c0-2 .9-3.3 2-4.1.2 1.6.9 2.4 1.8 2.7C10.4 9 10.8 5.6 12 3z"/></svg>Fuel</button>
   <button class="tab" data-act="tab" data-t="progress"><svg class="i" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Progress</button>
 </nav>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
