@@ -30,7 +30,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 input{font:inherit;color:inherit;-webkit-user-select:text;user-select:text;-webkit-appearance:none;appearance:none}
 :focus-visible{outline:2px solid var(--train);outline-offset:2px}
 
-#view{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(var(--sat) + 14px) 16px calc(var(--sab) + 112px)}
+#view{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;transform-origin:50% 0;-webkit-overflow-scrolling:touch;padding:calc(var(--sat) + 14px) 16px calc(var(--sab) + 112px)}
 #view>*,.sheet-body>*{max-width:520px;margin-left:auto;margin-right:auto}
 /* scroll edge: content fades under the status bar instead of a hard divider */
 body::before{content:"";position:fixed;z-index:5;top:0;left:0;right:0;height:calc(var(--sat) + 10px);background:linear-gradient(#000 55%,transparent);pointer-events:none}
@@ -132,7 +132,23 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 /* tab bar: floating glass capsule, content scrolls underneath */
 #tabs{position:fixed;z-index:10;left:50%;transform:translateX(-50%);bottom:max(12px,calc(var(--sab) - 8px));width:min(calc(100% - 32px),400px);height:66px;display:flex;padding:5px;border-radius:33px;background:rgba(30,30,34,.7);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);border:1px solid rgba(255,255,255,.1);border-top-color:rgba(255,255,255,.2);box-shadow:0 10px 34px rgba(0,0,0,.55)}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:28px;color:var(--dim);font-size:.6875rem;font-weight:650;letter-spacing:.01em;transition:transform .1s ease-out,background .2s,color .2s}
-.tab[aria-current=page]{color:var(--train);background:rgba(255,255,255,.09)}
+.tab{position:relative;z-index:1}
+.tab[aria-current=page]{color:var(--train)}
+.pill{position:absolute;left:0;top:5px;bottom:5px;border-radius:28px;background:rgba(255,255,255,.09);pointer-events:none}
+.spark{position:fixed;z-index:120;width:8px;height:8px;border-radius:50%;pointer-events:none}
+.toast.xp{color:var(--train)}
+.card[data-act]{transition:transform .12s ease-out}
+.card[data-act]:active{transform:scale(.985)}
+/* a quest or set that was just completed: the dot lands with a little overshoot and the tick draws itself */
+@keyframes land{0%{transform:scale(.4)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes draw{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+.quest.fresh .dot{animation:land .45s cubic-bezier(.2,.8,.2,1)}
+.quest.fresh .dot path,.check.now path{stroke-dasharray:24;animation:draw .28s .12s ease-out backwards}
+.quest.fresh .xp{color:var(--train);transition:color 1.2s .6s}
+.ex h3{transition:color .25s}
+.ex.all h3{color:var(--train)}
+.ex.all h3::after{content:" ✓"}
+#rest-p{position:absolute;left:0;bottom:0;height:3px;background:var(--train);transition:width .5s linear}
 
 /* sheets */
 .sheet-wrap{position:fixed;inset:0;z-index:50}
@@ -179,7 +195,7 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
 .check svg{stroke-width:3}
 .mini{display:flex;gap:8px;margin-top:12px}
 .mini button{flex:1;min-height:44px;border-radius:12px;background:rgba(255,255,255,.06);font-size:.875rem;font-weight:600;color:var(--dim)}
-.rest{position:absolute;z-index:2;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 16px);display:flex;align-items:center;gap:6px;padding:6px 6px 6px 18px;border-radius:30px;background:rgba(48,48,54,.82);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 28px rgba(0,0,0,.5);white-space:nowrap}
+.rest{overflow:hidden;position:absolute;z-index:2;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 16px);display:flex;align-items:center;gap:6px;padding:6px 6px 6px 18px;border-radius:30px;background:rgba(48,48,54,.82);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 28px rgba(0,0,0,.5);white-space:nowrap}
 .rest b{font-size:1.125rem;min-width:92px}
 .rest button{min-height:44px;padding:0 14px;border-radius:22px;background:rgba(255,255,255,.1);font-weight:650;font-size:.875rem}
 
@@ -210,7 +226,7 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
 .brand{padding:22px 0 4px}
 .brand p{font-size:1.0625rem;color:var(--dim);margin-top:8px;max-width:32ch}
 
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (prefers-reduced-transparency:reduce){#tabs,.rest,.toast{background:#26262a;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media (prefers-contrast:more){:root{--dim:rgba(255,255,255,.86);--faint:rgba(255,255,255,.6);--line:rgba(255,255,255,.3)}.card,.list,#tabs{border:1px solid rgba(255,255,255,.4)}}
 </style>
@@ -218,11 +234,12 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
 <body>
 <main id="view"></main>
 <nav id="tabs" hidden aria-label="Sections">
+  <i class="pill"></i>
   <button class="tab" data-act="tab" data-t="today"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/></svg>Today</button>
   <button class="tab" data-act="tab" data-t="train"><svg class="i" viewBox="0 0 24 24"><path d="M3 9.5v5M6.5 6.5v11M17.5 6.5v11M21 9.5v5M6.5 12h11"/></svg>Train</button>
   <button class="tab" data-act="tab" data-t="fuel"><svg class="i" viewBox="0 0 24 24"><path d="M12 3c.6 3.6 5 5.4 5 10a5 5 0 0 1-10 0c0-2 .9-3.3 2-4.1.2 1.6.9 2.4 1.8 2.7C10.4 9 10.8 5.6 12 3z"/></svg>Fuel</button>
   <button class="tab" data-act="tab" data-t="progress"><svg class="i" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Progress</button>
 </nav>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
