@@ -14,14 +14,23 @@ const CHECK = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.
 // ───────── data
 // strength: [muscle, repLow, repHigh]; cardio: MET
 const EX = {
-  'Bench Press': ['Chest', 6, 10], 'Incline Dumbbell Press': ['Chest', 8, 12], 'Chest Fly': ['Chest', 10, 15], 'Push-Up': ['Chest', 8, 20],
+  'Bench Press': ['Chest', 6, 10], 'Incline Dumbbell Press': ['Chest', 8, 12], 'Chest Fly': ['Chest', 10, 15], 'Push-Up': ['Chest', 8, 20, 1],
+  'Incline Bench Press': ['Chest', 6, 10], 'Dumbbell Bench Press': ['Chest', 8, 12], 'Machine Chest Press': ['Chest', 8, 12], 'Cable Fly': ['Chest', 10, 15],
+  'Arnold Press': ['Shoulders', 8, 12], 'Rear Delt Fly': ['Shoulders', 12, 15], 'Overhead Triceps Extension': ['Triceps', 10, 15],
+  'Chin-Up': ['Back', 5, 10], 'Dumbbell Row': ['Back', 8, 12], 'T-Bar Row': ['Back', 6, 10], 'Back Extension': ['Back', 10, 15], 'Preacher Curl': ['Biceps', 10, 15],
+  'Front Squat': ['Legs', 5, 8], 'Hack Squat': ['Legs', 8, 12], 'Goblet Squat': ['Legs', 8, 12], 'Good Morning': ['Hamstrings', 8, 12], 'Ab Wheel': ['Core', 8, 15], 'Russian Twist': ['Core', 12, 20],
+  // no equipment (4th value = 1): a backpack, a chair and a table are the only props
+  'Decline Push-Up': ['Chest', 8, 20, 1], 'Pike Push-Up': ['Shoulders', 6, 15, 1], 'Bottle Lateral Raise': ['Shoulders', 15, 25, 1], 'Diamond Push-Up': ['Triceps', 6, 15, 1], 'Chair Dip': ['Triceps', 8, 20, 1],
+  'Backpack Row': ['Back', 10, 20, 1], 'Table Row': ['Back', 6, 15, 1], 'Backpack Curl': ['Biceps', 12, 20, 1],
+  'Bulgarian Split Squat': ['Legs', 8, 15, 1], 'Reverse Lunge': ['Legs', 10, 20, 1], 'Bodyweight Squat': ['Quads', 15, 30, 1], 'Single-Leg Romanian Deadlift': ['Hamstrings', 8, 15, 1],
+  'Glute Bridge': ['Glutes', 12, 25, 1], 'Single-Leg Calf Raise': ['Calves', 10, 20, 1], 'Hollow Hold': ['Core', 20, 45, 1],
   'Overhead Press': ['Shoulders', 6, 10], 'Lateral Raise': ['Shoulders', 12, 15], 'Face Pull': ['Shoulders', 12, 15],
   'Triceps Pushdown': ['Triceps', 10, 15], 'Skull Crusher': ['Triceps', 8, 12], 'Dip': ['Triceps', 6, 12],
   'Barbell Row': ['Back', 6, 10], 'Lat Pulldown': ['Back', 8, 12], 'Pull-Up': ['Back', 5, 10], 'Seated Cable Row': ['Back', 8, 12], 'Deadlift': ['Back', 3, 6],
   'Biceps Curl': ['Biceps', 10, 15], 'Hammer Curl': ['Biceps', 10, 15],
   'Squat': ['Legs', 5, 8], 'Leg Press': ['Legs', 8, 12], 'Romanian Deadlift': ['Hamstrings', 8, 12], 'Leg Curl': ['Hamstrings', 10, 15],
   'Leg Extension': ['Quads', 10, 15], 'Walking Lunge': ['Legs', 8, 12], 'Hip Thrust': ['Glutes', 8, 12], 'Calf Raise': ['Calves', 10, 15],
-  'Plank': ['Core', 30, 60], 'Hanging Leg Raise': ['Core', 8, 15], 'Cable Crunch': ['Core', 10, 15],
+  'Plank': ['Core', 30, 60, 1], 'Hanging Leg Raise': ['Core', 8, 15], 'Cable Crunch': ['Core', 10, 15],
 };
 const CARDIO = { 'Run': 9.8, 'Cycling': 7.5, 'Rowing': 7, 'Incline Walk': 5, 'Stair Climber': 8.8, 'HIIT': 8, 'Swim': 7 };
 // Sessions as [exercise, sets]; 3 sets unless stated, 4 on the lead lift.
@@ -37,8 +46,38 @@ const TPL = {
   'Full Body A': T('Squat', 'Bench Press', 'Barbell Row', 'Lateral Raise', 'Triceps Pushdown'),
   'Full Body B': T('Romanian Deadlift', 'Overhead Press', 'Lat Pulldown', 'Leg Press', 'Biceps Curl'),
   'Full Body C': T('Incline Dumbbell Press', 'Seated Cable Row', 'Leg Curl', 'Leg Extension', 'Face Pull'),
+  'Arms & Shoulders': T('Arnold Press', 'Lateral Raise', 'Preacher Curl', 'Overhead Triceps Extension', 'Hammer Curl', 'Rear Delt Fly'),
+  'Glutes & Hamstrings': T(['Hip Thrust', 4], 'Romanian Deadlift', 'Walking Lunge', 'Leg Curl', 'Back Extension'),
+  'Core': T('Hanging Leg Raise', 'Ab Wheel', 'Cable Crunch', 'Plank'),
   'Cardio': T('Run'),
 };
+// Holiday mode: each lift is replaced by a no-equipment move for the same muscle, so the week keeps its balance.
+const HOME = {
+  Chest: ['Push-Up', 'Decline Push-Up'], Shoulders: ['Pike Push-Up', 'Bottle Lateral Raise'], Triceps: ['Diamond Push-Up', 'Chair Dip'], Back: ['Backpack Row', 'Table Row'], Biceps: ['Backpack Curl'],
+  Legs: ['Bulgarian Split Squat', 'Reverse Lunge'], Quads: ['Bodyweight Squat'], Hamstrings: ['Single-Leg Romanian Deadlift'], Glutes: ['Glute Bridge'], Calves: ['Single-Leg Calf Raise'], Core: ['Plank', 'Hollow Hold'],
+};
+function homeOf(list) {
+  const used = new Set();
+  return list.map(([x, c]) => {
+    if (CARDIO[x]) return [x, c];
+    const pick = EX[x][3] && !used.has(x) ? x : (HOME[EX[x][0]] || []).find(a => !used.has(a));
+    return pick && used.add(pick) && [pick, c];
+  }).filter(Boolean);
+}
+const plan = n => S.holiday ? homeOf(TPL[n] || []) : TPL[n] || [];
+// Time per set is the rest it earns plus about 40 s of work. Used to size a session and to trim one that has to be short.
+const setSec = x => ((EX[x] || [0, 10])[1] <= 8 ? 150 : 90) + 40;
+const estMin = list => Math.round(list.reduce((s, [x, c]) => s + (CARDIO[x] ? 1200 : c * setSec(x)), 0) / 60);
+// Short on time: keep the session's order (big lifts come first), cut sets before cutting lifts, drop whatever no longer fits.
+function trim(list, min) {
+  let left = min * 60; const out = [];
+  for (const [x, c] of list) {
+    if (CARDIO[x]) continue;
+    const k = Math.min(min >= 45 ? c : min >= 30 ? Math.min(c, 3) : 2, Math.floor(left / setSec(x)));
+    if (k >= 2) { out.push([x, k]); left -= k * setSec(x); }
+  }
+  return out;
+}
 // The split follows from days per week so every muscle is trained at least twice a week,
 // which beats once a week at equal volume (Schoenfeld, Ogborn & Krieger 2016).
 const ROT = { 3: ['Full Body A', 'Full Body B', 'Full Body C'], 4: ['Upper A', 'Lower A', 'Upper B', 'Lower B'], 5: ['Upper A', 'Lower A', 'Push', 'Pull', 'Legs'], 6: ['Push', 'Pull', 'Legs'] };
@@ -66,7 +105,7 @@ const FOODS = [
 
 // ───────── state
 const KEY = 'tandem.v1';
-function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, adapt: 0, adaptAt: null }; }
+function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, holiday: false, alerts: false, adapt: 0, adaptAt: null }; }
 function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY))); } catch { return blank(); } }
 let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Storage is full or blocked, so changes are not being saved'); } };
@@ -103,7 +142,8 @@ const stepK = d => Math.round(clamp(((S.steps[d] || 0) - STEP_BASE[S.profile.act
 const waterGoal = ws => Math.round(((S.profile.sex === 'm' ? 2000 : 1600) + ws.reduce((s, w) => s + w.min, 0) / 60 * 500) / 50) * 50;
 const OZ = 29.5735, vol = ml => lb() ? Math.round(ml / OZ) + ' oz' : nf(ml) + ' ml';
 // Under 18s are not put in a deficit.
-const goalOf = () => S.profile.age < 18 && S.profile.goal === 'cut' ? 'maintain' : S.profile.goal;
+// On holiday a cut pauses at maintenance: a planned diet break costs little and helps hold on to the loss (Byrne 2018).
+const goalOf = () => (S.profile.age < 18 || S.holiday) && S.profile.goal === 'cut' ? 'maintain' : S.profile.goal;
 function base() {
   const p = S.profile, kg = bw();
   const bmr = 10 * kg + 6.25 * p.cm - 5 * p.age + (p.sex === 'm' ? 5 : -161); // Mifflin-St Jeor
@@ -172,7 +212,7 @@ function trendRate(ws, end = today()) {
 // Weekly: compare the real trend with the goal rate and nudge the calorie base (7700 kcal ≈ 1 kg).
 function adaptCheck() {
   const r = trendRate(S.weights);
-  if (r == null || (S.adaptAt && (noon(today()) - noon(S.adaptAt)) / 864e5 < 7)) return;
+  if (r == null || S.holiday || (S.adaptAt && (noon(today()) - noon(S.adaptAt)) / 864e5 < 7)) return; // travel weight is too noisy to tune from
   const goal = { cut: -.005, maintain: 0, bulk: .0025 }[goalOf()] * bw();
   const d = clamp(Math.round((goal - r) * 110) * 10, -150, 150);
   S.adaptAt = today();
@@ -200,9 +240,12 @@ function mkEx(n, count = 3) {
   const [, lo, hi] = EX[n] || ['', 8, 12];
   if (!last) return { n, sets: Array.from({ length: count }, () => ({ w: 0, r: lo, done: false })) };
   const up = last.sets.every(s => s.w > 0 && s.r >= hi);
-  const sets = last.sets.map(s => ({ w: up ? s.w + inc() : s.w, r: up ? lo : s.w ? Math.min(hi, s.r + 1) : s.r + 1, done: false }));
+  // Stalled: the best set has not moved across the last three sessions. Standard practice is to drop about 10% and build back.
+  const best = S.workouts.map(w => w.ex.find(e => e.n === n)).filter(Boolean).slice(-3).map(e => Math.max(...e.sets.map(e1rm)));
+  const stall = !up && best.length === 3 && best[2] > 0 && best[2] <= best[0] && (Math.max(...best) - Math.min(...best)) / Math.max(...best) < .03;
+  const sets = last.sets.map(s => ({ w: stall ? Math.round(s.w * .9 / inc()) * inc() : up ? s.w + inc() : s.w, r: stall ? s.r : up ? lo : s.w ? Math.min(hi, s.r + 1) : s.r + 1, done: false }));
   while (sets.length < count) sets.push({ ...sets[sets.length - 1] }); // the plan asks for more sets than were done last time
-  return { n, hint: up ? 'up' : 'rep', sets };
+  return { n, hint: stall ? 'deload' : up ? 'up' : 'rep', sets };
 }
 
 // ───────── motion (springs: interruptible, velocity-aware)
@@ -320,7 +363,7 @@ function trainCard(D) {
   if (S.active) return `<div class="card"><p class="eyebrow" style="color:var(--train)">In progress</p><h2>${esc(S.active.name)}</h2><p class="dim small">${Math.round(activeProg() * 100)}% of sets done</p><div class="btns"><button class="btn" data-act="resume">Resume workout</button></div></div>`;
   if (D.ws.length) { const w = D.ws[D.ws.length - 1]; return `<div class="card"><p class="eyebrow" style="color:var(--train)">Done today</p><h2>${esc(w.name)}</h2><p class="dim small">${doneLine(w)}${w.prs.length ? ` · ${w.prs.length} PR${w.prs.length > 1 ? 's' : ''}` : ''}</p></div>`; }
   if (!D.planned) return `<div class="card"><p class="eyebrow">Nothing planned</p><h2>Rest day</h2><p class="dim small" style="margin-top:4px">Hit your calories and protein and the streak holds. Next session: ${esc(n)}.</p><div class="btns"><button class="btn ghost" data-act="start" data-n="${esc(n)}">Train anyway</button></div></div>`;
-  return `<div class="card"><p class="eyebrow">Today's session</p><h2>${esc(n)}</h2><p class="dim small" style="margin-top:4px">${TPL[n].map(e => e[0]).join(' · ')}</p><div class="btns"><button class="btn" data-act="start" data-n="${esc(n)}">Start ${esc(n)}</button></div></div>`;
+  return `<div class="card"><p class="eyebrow">Today's session${S.holiday ? ' · holiday, no equipment' : ''} · about ${estMin(plan(n))} min</p><h2>${esc(n)}</h2><p class="dim small" style="margin-top:4px">${plan(n).map(e => e[0]).join(' · ')}</p><div class="btns"><button class="btn" data-act="start" data-n="${esc(n)}">Start ${esc(n)}</button><button class="btn ghost" style="flex:.55" data-act="short" data-n="${esc(n)}">Short on time</button></div></div>`;
 }
 // A quest finished since the last render gets its tick drawn in, and a toast wherever you are in the app.
 let seen = null, mute = false;
@@ -370,7 +413,8 @@ const VIEWS = {
     const D = day(today()), n = nextSession();
     return `<header class="top"><div><p class="eyebrow">${S.workouts.length} session${S.workouts.length === 1 ? '' : 's'} logged</p><h1>Train</h1></div></header>
     ${trainCard(D)}
-    <p class="eyebrow sect">Start something else</p><div class="list">${Object.keys(TPL).filter(k => k !== n || S.active || D.ws.length).map(k => `<button class="row" data-act="start" data-n="${k}"><div><b>${k}</b><span>${TPL[k].slice(0, 3).map(e => e[0]).join(', ')}${TPL[k].length > 3 ? '…' : ''}</span></div><em class="dim">›</em></button>`).join('')}
+    <div class="list"><button class="row" data-act="holiday" role="switch" aria-checked="${!!S.holiday}"><div><b>Holiday mode</b><span style="white-space:normal">No equipment needed. Sessions switch to bodyweight versions of your plan${S.profile.goal === 'cut' ? ' and calories hold at maintenance' : ''}.</span></div><i class="sw${S.holiday ? ' on' : ''}"></i></button></div>
+    <p class="eyebrow sect">Start something else</p><div class="list">${Object.keys(TPL).filter(k => k !== n || S.active || D.ws.length).map(k => `<button class="row" data-act="start" data-n="${esc(k)}"><div><b>${esc(k)}</b><span>${plan(k).slice(0, 3).map(e => e[0]).join(', ')}${plan(k).length > 3 ? '…' : ''}</span></div><em class="dim">›</em></button>`).join('')}
       <button class="row" data-act="start" data-n="Workout"><div><b>Empty workout</b><span>Build it as you go</span></div><em class="dim">›</em></button></div>`;
   },
   fuel() {
@@ -400,7 +444,7 @@ const VIEWS = {
       <p class="dim small" style="margin-top:10px">${r == null ? 'Weigh in 4+ times across a week and Tandem starts tuning your calories to how your body actually responds.' : `Trend ${r > 0 ? '+' : ''}${wOut(r).toFixed(1)} ${U()}/week.${S.adapt ? ` Calorie base tuned ${S.adapt > 0 ? '+' : ''}${S.adapt} kcal to match.` : ' Your base is on target.'}`}</p></div>
     <p class="eyebrow sect">Milestones</p><div class="card">${miles(st).map(([n, have, need]) => `<div class="quest ms${have >= need ? ' done' : ''}"><span class="dot">${have >= need ? CHECK : ''}</span><p>${n}</p><span class="xp">${nf(Math.min(have, need))} / ${nf(need)}</span></div>`).join('')}</div>
     ${Object.keys(best).length ? `<p class="eyebrow sect">Personal bests</p><div class="list">${Object.entries(best).map(([n, s]) => `<div class="row"><div><b>${esc(n)}</b><span>est. 1RM ${wOut(e1rm(s))} ${U()}</span></div><em>${wOut(s.w)} × ${s.r}</em></div>`).join('')}</div>` : ''}
-    <p class="eyebrow sect">History</p>${S.workouts.length ? `<div class="list">${S.workouts.slice(-10).reverse().map(w => `<div class="row"><div><b>${esc(w.name)}</b><span>${noon(w.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${doneLine(w)}${w.prs.length ? ' · PR' : ''}</span></div></div>`).join('')}</div>` : `<div class="card empty">Your first workout will show up here.</div>`}`;
+    <p class="eyebrow sect">History</p>${S.workouts.length ? `<div class="list">${S.workouts.slice(-10).reverse().map(w => `<div class="row"><div><b>${esc(w.name)}${w.home ? ' · at home' : ''}</b><span>${noon(w.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${doneLine(w)}${w.prs.length ? ' · PR' : ''}</span></div></div>`).join('')}</div>` : `<div class="card empty">Your first workout will show up here.</div>`}`;
   },
 };
 let tab = 'today';
@@ -441,6 +485,9 @@ const SCIENCE = `<details class="sci"><summary>How your numbers are set</summary
   <p><b>Training calories.</b> Energy costs from the Compendium of Physical Activities, minus what you would burn resting, kept conservative and added back as carbs and a little fat. <i>Ainsworth 2011</i></p>
   <p><b>Programme.</b> Every muscle at least twice a week, sets ended 1–2 reps short of failure, 2.5 minutes rest on heavy compound lifts. <i>Schoenfeld 2016, 2017</i></p>
   <p><b>Progression.</b> Add a rep each session until every set reaches the top of the range, then add weight and start the range again.</p>
+  <p><b>Stalls.</b> If your best set on a lift has not moved in three sessions, the weight drops 10% so you can build back past it. This is standard coaching practice more than a tested result.</p>
+  <p><b>Short on time.</b> A trimmed session keeps the first, biggest lifts and cuts sets before it cuts lifts.</p>
+  <p><b>Holiday mode.</b> Each lift is swapped for a no-equipment move for the same muscle, taken close to failure at higher reps, which builds muscle about as well as heavy loads. A fat-loss phase pauses at maintenance calories, and the weekly calorie tuning waits until you are back. <i>Schoenfeld 2017; Byrne 2018</i></p>
   <p><b>Post-workout meal.</b> 0.4 g of protein per kg within about 3 hours. Daily total matters more than timing. <i>Aragon &amp; Schoenfeld 2013</i></p>
   <p><b>Sleep.</b> Goal of 7 hours or more. In a calorie deficit, short sleep shifts weight loss away from fat and toward muscle. <i>Watson 2015; Nedeltcheva 2010</i></p>
   <p><b>Steps.</b> Goal of 8,000 a day, about where the health benefit levels off for most adults. Your daily-activity setting already covers a normal day; steps beyond it add about 0.4 kcal per kg per 1,000 steps, up to 400 kcal. <i>Paluch 2022</i></p>
@@ -452,6 +499,31 @@ let WS = null, tick, restEnd = 0, restTotal = 1, rung = true, AC, wake;
 const awake = () => navigator.wakeLock?.request('screen').then(l => wake = l).catch(() => { }); // keep the screen on mid-workout (HTTPS only)
 function beep() { // rest is over; only audible with the app open and the ringer on
   try { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.frequency.value = 880; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .5); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + .5); } catch { }
+}
+// Rest alerts. iOS gives a web app no way to schedule a notification, and it freezes the page once the screen locks.
+// A page that is playing audio is kept running, so with alerts on each rest plays a track of silence that ends in a chime.
+// That keeps the timer alive in the background, makes the chime audible on the lock screen, and lets the notification fire.
+let alarm, armed = false;
+function restTrack(sec) { // WAV, 8 kHz 8-bit mono: silence, then two falling-volume notes
+  const sr = 8000, n = Math.round(sec * sr), ch = sr * .8, b = new Uint8Array(44 + n + ch), v = new DataView(b.buffer), str = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n + ch, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n + ch, true);
+  b.fill(128, 44, 44 + n);
+  for (let i = 0; i < ch; i++) { const half = ch / 2, j = i % half; b[44 + n + i] = 128 + 110 * Math.sin(6.2832 * (i < half ? 880 : 1175) * j / sr) * Math.exp(-3 * j / half); }
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+function arm(ms) {
+  armed = false; if (!S.alerts || ms <= 0) return;
+  // "ambient" lets the chime mix with music from other apps instead of pausing it (Safari 16.4+); localStorage.as overrides for testing
+  try { if (navigator.audioSession) navigator.audioSession.type = localStorage.as || 'ambient'; } catch { }
+  alarm ||= new Audio(); if (alarm.src) URL.revokeObjectURL(alarm.src);
+  alarm.src = restTrack(ms / 1000); alarm.play().then(() => armed = true).catch(() => armed = false);
+}
+const disarm = () => { armed = false; alarm?.pause(); };
+function notify() { // only when the app is not in front; in front, the pill and chime already say it
+  if (!S.alerts || !document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const next = S.active?.ex.find(e => e.sets.some(s => !s.done));
+  navigator.serviceWorker?.getRegistration().then(r => r?.showNotification('Rest over', { body: next ? `Next: ${next.n}, set ${next.sets.findIndex(s => !s.done) + 1}` : 'That was the last set.', tag: 'rest' })).catch(() => { });
 }
 const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 function openWorkout() {
@@ -465,7 +537,7 @@ function tickFn() {
   const a = S.active, t = $('#wk-time'), r = $('#rest'); if (!a || !t) return;
   t.textContent = mmss((Date.now() - a.start) / 1000);
   const left = (restEnd - Date.now()) / 1000;
-  if (left <= 0 && !rung) { rung = true; beep(); haptic(); }
+  if (left <= 0 && !rung) { rung = true; armed || beep(); haptic(); notify(); }
   if (left >= -3 && r.hidden) { r.hidden = false; RM || r.animate([{ opacity: 0, transform: 'translate(-50%,24px) scale(.9)' }, { opacity: 1, transform: 'translate(-50%,0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.15)' }); }
   else if (left < -3) r.hidden = true;
   $('#rest-p').style.width = clamp(left * 1000 / restTotal, 0, 1) * 100 + '%'; // the pill drains as the rest runs down
@@ -475,10 +547,11 @@ function drawWorkout() {
   const a = S.active;
   WS.body.innerHTML = `<div class="wk-head"><div><p class="num" id="wk-time">0:00</p><h2>${esc(a.name)}</h2></div><button class="btn sm" data-act="finish">Finish</button></div>
   <p class="dim small" style="margin:-6px 0 14px">End each set with 1–2 good reps left. Stopping much earlier makes the set count for less.${S.sleep[today()] < 6 ? ' You slept under 6 hours, so matching last session is a good result today.' : ''}</p>
+  <button class="row alert" data-act="alerts" role="switch" aria-checked="${!!S.alerts}"><div><b>Rest alerts</b><span style="white-space:normal">A chime and a notification when rest ends, even with the screen locked.</span></div><i class="sw${S.alerts ? ' on' : ''}"></i></button>
   ${a.ex.map((e, i) => {
     const c = CARDIO[e.n], m = EX[e.n] || ['Custom', 8, 12];
-    return `<div class="card ex${e.sets.every(s => s.done) ? ' all' : ''}"><div class="ex-head"><div><h3>${esc(e.n)}</h3><p class="dim small">${c ? 'Cardio' : `${m[0]} · ${m[1]}–${m[2]} ${e.n === 'Plank' ? 'sec' : 'reps'}`}</p></div><button class="x" data-act="rm-ex" data-e="${i}" aria-label="Remove ${esc(e.n)}">×</button></div>
-    ${c ? '' : `<p class="hint">${e.hint === 'up' ? `↑ You topped out every set last time. Weight is up ${wOut(inc())} ${U()}.` : e.hint === 'rep' ? '→ Same weight as last time. Beat it by one rep.' : `First time: pick a weight you can move for ${m[1]}–${m[2]}.`}</p>`}
+    return `<div class="card ex${e.sets.every(s => s.done) ? ' all' : ''}"><div class="ex-head"><div><h3>${esc(e.n)}</h3><p class="dim small">${c ? 'Cardio' : `${m[0]} · ${m[1]}–${m[2]} ${e.n === 'Plank' ? 'sec' : 'reps'}`}</p></div><div class="exb"><button class="x" data-act="swap" data-e="${i}" aria-label="Swap ${esc(e.n)} for another exercise">⇄</button><button class="x" data-act="rm-ex" data-e="${i}" aria-label="Remove ${esc(e.n)}">×</button></div></div>
+    ${c ? '' : `<p class="hint">${e.hint === 'deload' ? `↓ Three sessions without progress. Weight is down 10% to rebuild from.` : e.hint === 'up' ? `↑ You topped out every set last time. Weight is up ${wOut(inc())} ${U()}.` : e.hint === 'rep' ? (e.sets[0].w ? '→ Same weight as last time. Beat it by one rep.' : '→ One more rep than last time.') : m[3] ? `Leave the weight at 0 for bodyweight, or enter what is in your backpack. Aim for ${m[1]}–${m[2]}.` : `First time: pick a weight you can move for ${m[1]}–${m[2]}.`}</p>`}
     <div class="set head${c ? ' c' : ''}"><span>Set</span>${c ? '<span>Minutes</span>' : `<span>${U()}</span><span>Reps</span>`}<span></span></div>
     ${e.sets.map((s, j) => `<div class="set${c ? ' c' : ''}${s.done ? ' done' : ''}"><span>${j + 1}</span>${c ? '' : `<input type="number" inputmode="decimal" aria-label="Weight" placeholder="0" value="${s.w ? wOut(s.w) : ''}" data-e="${i}" data-s="${j}" data-k="w">`}<input type="number" inputmode="numeric" aria-label="${c ? 'Minutes' : 'Reps'}" placeholder="0" value="${s.r || ''}" data-e="${i}" data-s="${j}" data-k="r"><button class="check" data-act="check" data-e="${i}" data-s="${j}" aria-label="Complete set ${j + 1}" aria-pressed="${s.done}">${CHECK}</button></div>`).join('')}
     <div class="mini"><button data-act="add-set" data-e="${i}">+ Set</button>${e.sets.length > 1 ? `<button data-act="rm-set" data-e="${i}">− Set</button>` : ''}</div></div>`;
@@ -491,10 +564,10 @@ function finish() {
   const a = S.active, d = today(); a.end = Date.now();
   const b = burn(a), before = targets(S.workouts.filter(w => w.date === d), d);
   const ex = a.ex.map(e => ({ n: e.n, sets: e.sets.filter(s => s.done).map(s => ({ w: s.w || 0, r: s.r })) })).filter(e => e.sets.length);
-  S.active = null; restEnd = 0;
+  S.active = null; restEnd = 0; disarm();
   if (!ex.length) { save(); WS.close(); return toast('Nothing logged, workout discarded'); }
   const prs = ex.filter(e => { if (CARDIO[e.n]) return false; const old = Math.max(0, ...S.workouts.flatMap(w => w.ex.filter(x => x.n === e.n).flatMap(x => x.sets.map(e1rm)))); return old > 0 && Math.max(...e.sets.map(e1rm)) > old; }).map(e => e.n);
-  const w = { id: a.id, name: a.name, date: d, start: a.start, end: a.end, ex, ...b, prs, vol: Math.round(ex.reduce((s, e) => s + (CARDIO[e.n] ? 0 : e.sets.reduce((q, x) => q + x.w * x.r, 0)), 0)) };
+  const w = { home: !!a.home, id: a.id, name: a.name, date: d, start: a.start, end: a.end, ex, ...b, prs, vol: Math.round(ex.reduce((s, e) => s + (CARDIO[e.n] ? 0 : e.sets.reduce((q, x) => q + x.w * x.r, 0)), 0)) };
   const lv0 = stats().lvl; mute = true; // the summary is the celebration; hold the quest toast until it closes
   S.workouts.push(w); save(); WS.close();
   const t = targets(S.workouts.filter(x => x.date === d), d), D = day(d), xp = 50 + 2 * w.sets + 25 * prs.length, lv = stats(), up = lv.lvl > lv0;
@@ -615,7 +688,11 @@ const ACT = {
   'weigh-save'() { const kg = wIn(num($('#wv').value)); if (!(kg >= 30 && kg <= 300)) return toast('Check your weight'); logWeight(kg); closeAll(); render(); },
   start(el) {
     if (S.active && S.active.name !== el.dataset.n) toast(`Finish or discard ${S.active.name} first`);
-    if (!S.active) { const n = el.dataset.n; S.active = { id: Date.now(), name: n, start: Date.now(), ex: (TPL[n] || []).map(([x, c]) => mkEx(x, c)) }; save(); }
+    if (!S.active) {
+      const n = el.dataset.n, min = +el.dataset.min || 0, list = min ? trim(plan(n), min) : plan(n);
+      // a short session also caps sets carried over from last time, or it would not be short
+      S.active = { id: Date.now(), name: n, start: Date.now(), home: S.holiday, ex: list.map(([x, c]) => { const e = mkEx(x, c); if (min) e.sets.length = Math.min(e.sets.length, c); return e; }) }; save(); closeAll();
+    }
     openWorkout();
   },
   resume: openWorkout,
@@ -623,7 +700,7 @@ const ACT = {
     const e = S.active.ex[el.dataset.e], s = e.sets[el.dataset.s];
     if (!s.done && !s.r) return toast(CARDIO[e.n] ? 'Add minutes first' : 'Add reps first');
     // Heavy compound lifts (ranges starting at 8 reps or fewer) get 2.5 min: longer rests beat short ones for size and strength (Schoenfeld 2016).
-    s.done = !s.done; restEnd = s.done && !CARDIO[e.n] ? Date.now() + ((EX[e.n] || [0, 10])[1] <= 8 ? 15e4 : 9e4) : 0; rung = !restEnd; restTotal = restEnd - Date.now();
+    s.done = !s.done; restEnd = s.done && !CARDIO[e.n] ? Date.now() + ((EX[e.n] || [0, 10])[1] <= 8 ? 15e4 : 9e4) : 0; rung = !restEnd; restTotal = restEnd - Date.now(); restEnd ? arm(restTotal) : disarm();
     try { AC ||= new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch { } // unlocked by this tap so the rest-end sound can play
     save();
     // update the row in place instead of redrawing the sheet, so the tick can animate and nothing jumps
@@ -635,12 +712,28 @@ const ACT = {
   'add-set'(el) { const s = S.active.ex[el.dataset.e].sets; s.push({ ...s[s.length - 1], done: false }); save(); drawWorkout(); },
   'rm-set'(el) { S.active.ex[el.dataset.e].sets.pop(); save(); drawWorkout(); },
   'rm-ex'(el) { S.active.ex.splice(el.dataset.e, 1); save(); drawWorkout(); },
-  'rest-add'() { restEnd = Math.max(restEnd, Date.now()) + 3e4; restTotal = restEnd - Date.now(); rung = false; tickFn(); },
-  'rest-skip'() { restEnd = 0; rung = true; tickFn(); },
+  'rest-add'() { restEnd = Math.max(restEnd, Date.now()) + 3e4; restTotal = restEnd - Date.now(); rung = false; arm(restTotal); tickFn(); },
+  'rest-skip'() { restEnd = 0; rung = true; disarm(); tickFn(); },
+  holiday() { S.holiday = !S.holiday; save(); haptic(); render(); toast(S.holiday ? 'Holiday mode on. Sessions are now no-equipment.' : 'Holiday mode off. Back to your normal plan.'); },
+  short(el) {
+    const n = el.dataset.n;
+    sheet(`<h2>Short on time</h2><p class="dim">The big lifts stay. Sets are cut first, then the smaller lifts.</p><div class="list" style="margin-top:12px">${[20, 30, 45].map(m => { const t = trim(plan(n), m); return t.length ? `<button class="row" data-act="start" data-n="${esc(n)}" data-min="${m}"><div><b>${m} minutes</b><span style="white-space:normal">${t.map(([x, c]) => `${esc(x)} × ${c}`).join(' · ')}</span></div><em class="dim">›</em></button>` : ''; }).join('')}</div>`);
+  },
+  swap(el) {
+    const i = +el.dataset.e, cur = S.active.ex[i].n, taken = S.active.ex.map(e => e.n);
+    const alts = (CARDIO[cur] ? Object.keys(CARDIO) : Object.keys(EX).filter(k => EX[k][0] === (EX[cur] || [])[0] && (!S.active.home || EX[k][3]))).filter(k => !taken.includes(k));
+    sheet(`<h2>Swap ${esc(cur)}</h2><p class="dim">${CARDIO[cur] ? 'Other cardio.' : `Other ways to train ${esc((EX[cur] || ['this'])[0].toLowerCase())}.`} Your history for each lift is kept.</p><div class="list" style="margin-top:12px">${alts.map(k => `<button class="row" data-act="swap-pick" data-e="${i}" data-n="${esc(k)}"><div><b>${esc(k)}</b><span>${lastEx(k) ? 'Done before' : 'New for you'}</span></div><em class="dim">›</em></button>`).join('') || '<p class="empty">Nothing else for this muscle. Use Add exercise to type your own.</p>'}</div>`);
+  },
+  'swap-pick'(el) { const i = +el.dataset.e; S.active.ex[i] = mkEx(el.dataset.n, S.active.ex[i].sets.length); save(); ACT.close(); drawWorkout(); },
+  async alerts() {
+    S.alerts = !S.alerts; save();
+    if (S.alerts && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission().catch(() => { });
+    drawWorkout(); toast(S.alerts ? 'Rest alerts on' : 'Rest alerts off');
+  },
   'add-ex'() { sheet(`<h2>Add exercise</h2><input class="inp" id="xq" type="search" placeholder="Search, or type a new one" autocomplete="off" style="margin-top:8px"><div id="xlist" class="list" style="margin-top:12px"></div>`, { full: true }); drawEx(''); },
   'pick-ex'(el) { S.active.ex.push(mkEx(el.dataset.n)); save(); ACT.close(); drawWorkout(); },
   finish,
-  discard() { ask('Discard this workout?', 'Nothing from this session will be saved.', 'Discard', () => { S.active = null; restEnd = 0; save(); WS?.close(); }); },
+  discard() { ask('Discard this workout?', 'Nothing from this session will be saved.', 'Discard', () => { S.active = null; restEnd = 0; disarm(); save(); WS?.close(); }); },
   'log-food'() { closeAll(); tab = 'fuel'; render(); openFood(); },
   food(el) { const f = el.dataset.o ? ONLINE[el.dataset.o] : allFoods().find(f => f[0] === el.dataset.n); if (f) showFood(f, +el.dataset.s || 1); },
   srv(el) { FD.s = clamp(FD.s + +el.dataset.d, .5, 20); drawFD(); pop($('#fd-s')); },
@@ -712,6 +805,14 @@ if (location.hash === '#test') {
   const t = targets([{ ...k }]); ok(t.kcal === b.kcal + 421 && t.c > b.c + 70 && t.p === b.p, 'workout raises calories and carbs, protein holds');
   S.steps[d] = 12000; ok(targets([], d).kcal === b.kcal + 160, '5,000 steps over a 7,000 baseline add 160 kcal at 80 kg');
   S.steps[d] = 6000; ok(targets([], d).kcal === b.kcal, 'steps under the baseline never cut calories'); S.steps = {};
+  const up = TPL['Upper A'], hm = homeOf(up);
+  ok(hm.length === up.length && hm.every(([x]) => EX[x][3]) && new Set(hm.map(e => e[0])).size === hm.length, 'holiday version of Upper A keeps every slot, all no-equipment, no repeats');
+  ok(hm.every(([x], i) => EX[x][0] === EX[up[i][0]][0]), 'each holiday move trains the same muscle as the lift it replaces');
+  ok([20, 30, 45].every(m => { const t = trim(up, m); return t.length && t[0][0] === 'Bench Press' && estMin(t) <= m; }), 'short sessions fit the time and keep the first lift');
+  S.holiday = true; ok(base().kcal > b.kcal + 300, 'holiday pauses a cut at maintenance'); S.holiday = false;
+  const flat = { ex: [{ n: 'Squat', sets: [{ w: 100, r: 5 }, { w: 100, r: 5 }] }] }; S.workouts = [flat, flat, flat];
+  ok(mkEx('Squat', 2).hint === 'deload' && mkEx('Squat', 2).sets[0].w === 90, 'three flat sessions drop the weight 10%');
+  S.workouts = [flat, flat, { ex: [{ n: 'Squat', sets: [{ w: 100, r: 6 }, { w: 100, r: 6 }] }] }]; ok(mkEx('Squat', 2).hint === 'rep', 'a session that improved is not a stall'); S.workouts = [];
   ok(waterGoal([]) === 2000 && waterGoal([{ min: 90 }]) === 2750, 'water goal is 2.0 L, plus 0.75 L for a 90 min session');
   S.profile.kg = 140; ok(base().p === Math.round(30 * 1.8 ** 2 * 2.2), 'protein is capped at BMI 30 body weight'); S.profile.kg = 80;
   S.profile.age = 16; ok(base().kcal > b.kcal + 300, 'under 18 gets maintenance, not a deficit'); S.profile.age = 30;

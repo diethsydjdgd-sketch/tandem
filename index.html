@@ -111,6 +111,15 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .sci p:last-child{padding-bottom:16px;margin:0}
 .sci b{color:var(--tx);font-weight:650}
 .sci i{font-style:normal;color:var(--faint);white-space:nowrap}
+.exb{display:flex;flex:none}
+.exb .x{margin:-6px -4px 0 0;font-size:1.125rem}
+.exb .x:last-child{font-size:1.375rem;margin-right:-8px}
+/* on/off switch drawn like the system one */
+.sw{flex:none;width:50px;height:30px;border-radius:15px;background:#3a3a40;position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .25s cubic-bezier(.3,1.3,.5,1)}
+.sw.on{background:var(--train)}
+.sw.on::after{transform:translateX(20px)}
+.row.alert{background:#222226;border-radius:17px;padding:10px 14px;margin:0 auto 12px;border:0}
 .search{display:flex;gap:8px;margin-top:8px}
 .search .inp{flex:1;min-width:0}
 .scan{width:52px;height:52px;flex:none;border-radius:15px;background:var(--train);color:#0b0d04;display:grid;place-items:center;cursor:pointer}
@@ -240,6 +249,6 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
   <button class="tab" data-act="tab" data-t="fuel"><svg class="i" viewBox="0 0 24 24"><path d="M12 3c.6 3.6 5 5.4 5 10a5 5 0 0 1-10 0c0-2 .9-3.3 2-4.1.2 1.6.9 2.4 1.8 2.7C10.4 9 10.8 5.6 12 3z"/></svg>Fuel</button>
   <button class="tab" data-act="tab" data-t="progress"><svg class="i" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Progress</button>
 </nav>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
