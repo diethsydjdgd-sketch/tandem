@@ -96,6 +96,15 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .xp{font-family:var(--round);font-size:.8125rem;font-weight:650;color:var(--dim);white-space:nowrap}
 .ms.done p{color:var(--tx);text-decoration:none}
 .refuel .eyebrow{color:var(--fuel)}
+.sci{margin-top:22px;background:var(--raise);border-radius:17px;padding:0 16px}
+.sci summary{min-height:54px;display:flex;align-items:center;justify-content:space-between;font-weight:650;cursor:pointer;list-style:none}
+.sci summary::-webkit-details-marker{display:none}
+.sci summary::after{content:"+";font-size:1.375rem;font-weight:400;color:var(--dim)}
+.sci[open] summary::after{content:"−"}
+.sci p{font-size:.875rem;line-height:1.45;color:var(--dim);margin:0 0 12px}
+.sci p:last-child{padding-bottom:16px;margin:0}
+.sci b{color:var(--tx);font-weight:650}
+.sci i{font-style:normal;color:var(--faint);white-space:nowrap}
 .search{display:flex;gap:8px;margin-top:8px}
 .search .inp{flex:1;min-width:0}
 .scan{width:52px;height:52px;flex:none;border-radius:15px;background:var(--train);color:#0b0d04;display:grid;place-items:center;cursor:pointer}
@@ -208,6 +217,6 @@ form:has([name=units][value=lb]:checked) .metric,form:has([name=units][value=kg]
   <button class="tab" data-act="tab" data-t="fuel"><svg class="i" viewBox="0 0 24 24"><path d="M12 3c.6 3.6 5 5.4 5 10a5 5 0 0 1-10 0c0-2 .9-3.3 2-4.1.2 1.6.9 2.4 1.8 2.7C10.4 9 10.8 5.6 12 3z"/></svg>Fuel</button>
   <button class="tab" data-act="tab" data-t="progress"><svg class="i" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Progress</button>
 </nav>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

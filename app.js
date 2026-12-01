@@ -24,17 +24,24 @@ const EX = {
   'Plank': ['Core', 30, 60], 'Hanging Leg Raise': ['Core', 8, 15], 'Cable Crunch': ['Core', 10, 15],
 };
 const CARDIO = { 'Run': 9.8, 'Cycling': 7.5, 'Rowing': 7, 'Incline Walk': 5, 'Stair Climber': 8.8, 'HIIT': 8, 'Swim': 7 };
+// Sessions as [exercise, sets]; 3 sets unless stated, 4 on the lead lift.
+const T = (...a) => a.map(x => typeof x === 'string' ? [x, 3] : x);
 const TPL = {
-  'Push': ['Bench Press', 'Overhead Press', 'Incline Dumbbell Press', 'Lateral Raise', 'Triceps Pushdown'],
-  'Pull': ['Barbell Row', 'Lat Pulldown', 'Seated Cable Row', 'Face Pull', 'Biceps Curl'],
-  'Legs': ['Squat', 'Romanian Deadlift', 'Leg Press', 'Leg Curl', 'Calf Raise'],
-  'Upper': ['Bench Press', 'Barbell Row', 'Overhead Press', 'Lat Pulldown', 'Biceps Curl', 'Triceps Pushdown'],
-  'Lower': ['Squat', 'Romanian Deadlift', 'Leg Press', 'Leg Curl', 'Calf Raise', 'Hanging Leg Raise'],
-  'Full Body A': ['Squat', 'Bench Press', 'Barbell Row', 'Lateral Raise', 'Plank'],
-  'Full Body B': ['Deadlift', 'Overhead Press', 'Lat Pulldown', 'Walking Lunge', 'Biceps Curl'],
-  'Cardio': ['Run'],
+  'Push': T(['Bench Press', 4], 'Overhead Press', 'Incline Dumbbell Press', 'Lateral Raise', 'Triceps Pushdown'),
+  'Pull': T(['Barbell Row', 4], 'Lat Pulldown', 'Seated Cable Row', 'Face Pull', 'Biceps Curl'),
+  'Legs': T(['Squat', 4], 'Romanian Deadlift', 'Leg Press', 'Leg Curl', 'Calf Raise'),
+  'Upper A': T(['Bench Press', 4], ['Barbell Row', 4], 'Overhead Press', 'Lat Pulldown', 'Triceps Pushdown', 'Biceps Curl'),
+  'Lower A': T(['Squat', 4], 'Romanian Deadlift', 'Leg Press', 'Leg Curl', 'Calf Raise', 'Hanging Leg Raise'),
+  'Upper B': T(['Incline Dumbbell Press', 4], ['Seated Cable Row', 4], 'Lateral Raise', 'Pull-Up', 'Skull Crusher', 'Hammer Curl'),
+  'Lower B': T('Deadlift', 'Leg Press', 'Walking Lunge', 'Leg Extension', 'Leg Curl', 'Calf Raise'),
+  'Full Body A': T('Squat', 'Bench Press', 'Barbell Row', 'Lateral Raise', 'Triceps Pushdown'),
+  'Full Body B': T('Romanian Deadlift', 'Overhead Press', 'Lat Pulldown', 'Leg Press', 'Biceps Curl'),
+  'Full Body C': T('Incline Dumbbell Press', 'Seated Cable Row', 'Leg Curl', 'Leg Extension', 'Face Pull'),
+  'Cardio': T('Run'),
 };
-const SPLITS = { ppl: ['Push', 'Pull', 'Legs'], ul: ['Upper', 'Lower'], full: ['Full Body A', 'Full Body B'] };
+// The split follows from days per week so every muscle is trained at least twice a week,
+// which beats once a week at equal volume (Schoenfeld, Ogborn & Krieger 2016).
+const ROT = { 3: ['Full Body A', 'Full Body B', 'Full Body C'], 4: ['Upper A', 'Lower A', 'Upper B', 'Lower B'], 5: ['Upper A', 'Lower A', 'Push', 'Pull', 'Legs'], 6: ['Push', 'Pull', 'Legs'] };
 const PATTERN = { 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6] }; // weekday indexes, 0 = Sunday
 const LEVELS = ['Rookie', 'Regular', 'Committed', 'Dedicated', 'Athlete', 'Machine', 'Elite', 'Legend'];
 // [name, serving, kcal, protein, carbs, fat] — typical values, estimates
@@ -81,20 +88,29 @@ function burn(w) {
     if (CARDIO[e.n]) { cardioMin += s.r; cardioK += (CARDIO[e.n] - 1) * kg * s.r / 60; } else sets++;
   }
   const liftMin = clamp(((w.end || Date.now()) - w.start) / 60000 - cardioMin, sets * 1.5, sets * 4);
-  return { kcal: Math.round(cardioK + 4 * kg * liftMin / 60), cardioK: Math.round(cardioK), sets, min: Math.round(liftMin + cardioMin) };
+  // Lifting at 4.5 MET (Compendium of Physical Activities lists 3.5 moderate, 6.0 vigorous), minus the 1 MET you'd burn resting.
+  // Deliberately on the low side: these calories are eaten back, and an overestimate would erase a deficit.
+  return { kcal: Math.round(cardioK + 3.5 * kg * liftMin / 60), cardioK: Math.round(cardioK), sets, min: Math.round(liftMin + cardioMin) };
 }
+// Under 18s are not put in a deficit.
+const goalOf = () => S.profile.age < 18 && S.profile.goal === 'cut' ? 'maintain' : S.profile.goal;
 function base() {
   const p = S.profile, kg = bw();
   const bmr = 10 * kg + 6.25 * p.cm - 5 * p.age + (p.sex === 'm' ? 5 : -161); // Mifflin-St Jeor
-  const raw = bmr * p.act * (1 + { cut: -.18, maintain: 0, bulk: .1 }[p.goal]) + S.adapt;
+  const g = goalOf();
+  // -18% lands near 0.5% of body weight lost per week, the rate that best protects muscle (Garthe 2011; Helms 2014). +10% is a lean surplus.
+  const raw = bmr * p.act * (1 + { cut: -.18, maintain: 0, bulk: .1 }[g]) + S.adapt;
   const kcal = Math.max(p.sex === 'm' ? 1500 : 1200, Math.round(raw / 10) * 10); // never prescribe below a safe floor
-  const P = Math.round(kg * { cut: 2.2, maintain: 1.8, bulk: 2 }[p.goal]), F = Math.round(kcal * .28 / 9);
+  // Protein per kg: gains level off near 1.6 g/kg (Morton 2018); a deficit calls for more to hold on to muscle (Helms 2014).
+  // Per-kg targets overshoot at high body fat, so the weight used is capped at BMI 30.
+  const ref = Math.min(kg, 30 * (p.cm / 100) ** 2);
+  const P = Math.round(ref * { cut: 2.2, maintain: 1.8, bulk: 2 }[g]), F = Math.max(Math.round(kcal * .28 / 9), Math.round(ref * .6)); // fat never under 0.6 g/kg
   return { kcal, p: P, f: F, c: Math.max(0, Math.round((kcal - P * 4 - F * 9) / 4)) };
 }
-// Calories burned are added back; lifting adds mostly carbs + some protein, cardio almost all carbs.
+// Calories burned are added back as fuel: mostly carbs, a little fat. Protein does not move with the session, it is set by body weight.
 function targets(ws) {
   const b = base(), a = { kcal: 0, p: 0, c: 0, f: 0 };
-  for (const w of ws) { const ck = w.cardioK, sk = w.kcal - ck; a.kcal += w.kcal; a.p += (sk * .2 + ck * .05) / 4; a.c += (sk * .7 + ck * .85) / 4; a.f += w.kcal * .1 / 9; }
+  for (const w of ws) { const ck = w.cardioK, sk = w.kcal - ck; a.kcal += w.kcal; a.c += (sk * .85 + ck * .9) / 4; a.f += (sk * .15 + ck * .1) / 9; }
   for (const k in a) a[k] = Math.round(a[k]);
   return { kcal: b.kcal + a.kcal, p: b.p + a.p, c: b.c + a.c, f: b.f + a.f, base: b, add: a };
 }
@@ -106,7 +122,8 @@ function day(d) {
   const kS = e.kcal ? 1 - clamp((off - .1) / .25, 0, 1) : 0, pr = Math.min(1, e.p / t.p);
   const w = ws[ws.length - 1]; let refuel = null;
   if (w) {
-    const p = Math.round(clamp(bw() * .4, 25, 50)), c = Math.round(bw() * (w.cardioK > w.kcal / 2 ? 1.1 : .8)), until = w.end + 72e5;
+    // 0.4 g/kg protein per meal maximises the muscle-building response; the useful window after training is hours wide (Aragon & Schoenfeld 2013).
+    const p = Math.round(clamp(bw() * .4, 25, 50)), c = Math.round(bw() * (w.cardioK > w.kcal / 2 ? 1.1 : .8)), until = w.end + 108e5;
     const got = fs.filter(f => f.t >= w.end && f.t <= until).reduce((s, f) => s + f.p, 0);
     refuel = { p, c, got, hit: got >= p * .9, until };
   }
@@ -143,7 +160,7 @@ function trendRate(ws, end = today()) {
 function adaptCheck() {
   const r = trendRate(S.weights);
   if (r == null || (S.adaptAt && (noon(today()) - noon(S.adaptAt)) / 864e5 < 7)) return;
-  const goal = { cut: -.005, maintain: 0, bulk: .0025 }[S.profile.goal] * bw();
+  const goal = { cut: -.005, maintain: 0, bulk: .0025 }[goalOf()] * bw();
   const d = clamp(Math.round((goal - r) * 110) * 10, -150, 150);
   S.adaptAt = today();
   if (Math.abs(d) < 30) return;
@@ -158,17 +175,21 @@ function fits(rem, t) {
     .sort((a, b) => a.cost - b.cost)[0]).sort((a, b) => a.cost - b.cost).slice(0, 4);
 }
 const e1rm = s => s.w * (1 + s.r / 30);
-const nextSession = () => { const r = SPLITS[S.profile.split]; return r[S.workouts.filter(w => r.includes(w.name)).length % r.length]; };
-const estBurn = n => { const h = S.workouts.filter(w => w.name === n).slice(-3); return Math.round((h.length ? h.reduce((s, w) => s + w.kcal, 0) / h.length : 4 * bw() * 50 / 60) / 10) * 10; };
+const nextSession = () => { const r = ROT[S.profile.days]; return r[S.workouts.filter(w => r.includes(w.name)).length % r.length]; };
+const estBurn = n => { const h = S.workouts.filter(w => w.name === n).slice(-3); return Math.round((h.length ? h.reduce((s, w) => s + w.kcal, 0) / h.length : 3.5 * bw() * 50 / 60) / 10) * 10; };
 function lastEx(n) { for (let i = S.workouts.length - 1; i >= 0; i--) { const e = S.workouts[i].ex.find(e => e.n === n); if (e) return e; } }
 // Prefill from last time and decide the progression, so nobody has to remember numbers.
-function mkEx(n) {
+// Double progression: add reps until every set tops the range, then add weight and start the range again.
+// Bodyweight moves (weight 0) have no load to add, so they just keep adding reps.
+function mkEx(n, count = 3) {
   const last = lastEx(n);
   if (CARDIO[n]) return { n, sets: [{ r: last ? last.sets[0].r : 20, done: false }] };
   const [, lo, hi] = EX[n] || ['', 8, 12];
-  if (!last) return { n, sets: [1, 2, 3].map(() => ({ w: 0, r: lo, done: false })) };
-  const up = last.sets.every(s => s.r >= hi);
-  return { n, hint: up ? 'up' : 'rep', sets: last.sets.map(s => ({ w: up && s.w ? s.w + inc() : s.w, r: up ? lo : Math.min(hi, s.r + 1), done: false })) };
+  if (!last) return { n, sets: Array.from({ length: count }, () => ({ w: 0, r: lo, done: false })) };
+  const up = last.sets.every(s => s.w > 0 && s.r >= hi);
+  const sets = last.sets.map(s => ({ w: up ? s.w + inc() : s.w, r: up ? lo : s.w ? Math.min(hi, s.r + 1) : s.r + 1, done: false }));
+  while (sets.length < count) sets.push({ ...sets[sets.length - 1] }); // the plan asks for more sets than were done last time
+  return { n, hint: up ? 'up' : 'rep', sets };
 }
 
 // ───────── motion (springs: interruptible, velocity-aware)
@@ -251,14 +272,14 @@ function trainCard(D) {
   if (S.active) return `<div class="card"><p class="eyebrow" style="color:var(--train)">In progress</p><h2>${esc(S.active.name)}</h2><p class="dim small">${Math.round(activeProg() * 100)}% of sets done</p><div class="btns"><button class="btn" data-act="resume">Resume workout</button></div></div>`;
   if (D.ws.length) { const w = D.ws[D.ws.length - 1]; return `<div class="card"><p class="eyebrow" style="color:var(--train)">Done today</p><h2>${esc(w.name)}</h2><p class="dim small">${doneLine(w)}${w.prs.length ? ` · ${w.prs.length} PR${w.prs.length > 1 ? 's' : ''}` : ''}</p></div>`; }
   if (!D.planned) return `<div class="card"><p class="eyebrow">Nothing planned</p><h2>Rest day</h2><p class="dim small" style="margin-top:4px">Hit your calories and protein and the streak holds. Next session: ${esc(n)}.</p><div class="btns"><button class="btn ghost" data-act="start" data-n="${esc(n)}">Train anyway</button></div></div>`;
-  return `<div class="card"><p class="eyebrow">Today's session</p><h2>${esc(n)}</h2><p class="dim small" style="margin-top:4px">${TPL[n].map(esc).join(' · ')}</p><div class="btns"><button class="btn" data-act="start" data-n="${esc(n)}">Start ${esc(n)}</button></div></div>`;
+  return `<div class="card"><p class="eyebrow">Today's session</p><h2>${esc(n)}</h2><p class="dim small" style="margin-top:4px">${TPL[n].map(e => e[0]).join(' · ')}</p><div class="btns"><button class="btn" data-act="start" data-n="${esc(n)}">Start ${esc(n)}</button></div></div>`;
 }
 function quests(D) {
   const q = [];
   if (D.planned || D.ws.length) q.push([`Finish ${D.ws[0]?.name || nextSession()}`, D.ws.length > 0, 50]);
   else q.push(['Weigh in', S.weights.some(w => w.date === D.d), 10]);
   q.push([`Hit ${D.t.p} g protein`, D.pr >= 1, 30], ['Land within 10% of your calories', D.kOk, 30]);
-  if (D.refuel) q.push([`Refuel: ${D.refuel.p} g protein within 2 h of training`, D.refuel.hit, 20]);
+  if (D.refuel) q.push([`Eat ${D.refuel.p} g protein within 3 h of training`, D.refuel.hit, 20]);
   return q.map(([t, ok, xp]) => `<div class="quest${ok ? ' done' : ''}"><span class="dot">${ok ? CHECK : ''}</span><p>${esc(t)}</p><span class="xp">+${xp} XP</span></div>`).join('');
 }
 const VIEWS = {
@@ -274,7 +295,7 @@ const VIEWS = {
       <div class="legend"><div><i style="background:var(--train)"></i><b>Train</b><span>${esc(tl)}</span></div><div><i style="background:var(--fuel)"></i><b>Calories</b><span>${nf(D.e.kcal)} / ${nf(D.t.kcal)}</span></div><div><i style="background:var(--pro)"></i><b>Protein</b><span>${nf(D.e.p)} / ${D.t.p} g</span></div></div></div>
     <div class="chips"><button class="chip" data-act="tab" data-t="progress"><b class="num">${st.streak}</b><span>day streak</span></button>
       <button class="chip" data-act="tab" data-t="progress" style="flex:1.6"><b class="num">Lv ${st.lvl} <span style="font-size:.8125rem">${st.title}</span></b><div class="bar"><i data-id="xp" data-p="${(st.xp - st.lo) / (st.hi - st.lo)}"></i></div></button></div>
-    ${rf ? `<div class="card refuel"><p class="eyebrow">Refuel window · ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min left</p><h3 style="margin-top:6px">${rf.p} g protein + ${rf.c} g carbs</h3><p class="dim small">Sized from the session you just finished. ${nf(rf.got)} g protein in so far.</p><div class="btns"><button class="btn sm" style="background:var(--fuel)" data-act="log-food">Log refuel meal</button></div></div>` : ''}
+    ${rf ? `<div class="card refuel"><p class="eyebrow">Post-workout meal · ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min left</p><h3 style="margin-top:6px">${rf.p} g protein + ${rf.c} g carbs</h3><p class="dim small">0.4 g of protein per kg of body weight. ${nf(rf.got)} g in so far. Your total for the day matters more than the exact minute.</p><div class="btns"><button class="btn sm" style="background:var(--fuel)" data-act="log-food">Log refuel meal</button></div></div>` : ''}
     ${trainCard(D)}
     <div class="card" data-act="tab" data-t="fuel"><p class="eyebrow">Fuel</p>${left(D)}<p class="why">${why(D)}</p>${macros(D, 't')}</div>
     <p class="eyebrow sect">Today's quests</p><div class="card">${quests(D)}</div>`;
@@ -283,7 +304,7 @@ const VIEWS = {
     const D = day(today()), n = nextSession();
     return `<header class="top"><div><p class="eyebrow">${S.workouts.length} session${S.workouts.length === 1 ? '' : 's'} logged</p><h1>Train</h1></div></header>
     ${trainCard(D)}
-    <p class="eyebrow sect">Start something else</p><div class="list">${Object.keys(TPL).filter(k => k !== n || S.active || D.ws.length).map(k => `<button class="row" data-act="start" data-n="${k}"><div><b>${k}</b><span>${TPL[k].slice(0, 3).join(', ')}${TPL[k].length > 3 ? '…' : ''}</span></div><em class="dim">›</em></button>`).join('')}
+    <p class="eyebrow sect">Start something else</p><div class="list">${Object.keys(TPL).filter(k => k !== n || S.active || D.ws.length).map(k => `<button class="row" data-act="start" data-n="${k}"><div><b>${k}</b><span>${TPL[k].slice(0, 3).map(e => e[0]).join(', ')}${TPL[k].length > 3 ? '…' : ''}</span></div><em class="dim">›</em></button>`).join('')}
       <button class="row" data-act="start" data-n="Workout"><div><b>Empty workout</b><span>Build it as you go</span></div><em class="dim">›</em></button></div>`;
   },
   fuel() {
@@ -327,7 +348,7 @@ function render() {
 // ───────── profile
 const seg = (name, opts, val) => `<div class="seg">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"${String(v) === String(val) ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
 function profileForm() {
-  const p = S.profile || { units: 'kg', sex: 'm', goal: 'cut', act: 1.35, split: 'ppl', days: 4 }, cm = p.cm || '', inch = cm ? Math.round(cm / 2.54) : '';
+  const p = S.profile || { units: 'kg', sex: 'm', goal: 'cut', act: 1.35, days: 4 }, cm = p.cm || '', inch = cm ? Math.round(cm / 2.54) : '';
   return `<form id="pf">
     <div class="field"><p>Units</p>${seg('units', [['kg', 'Metric'], ['lb', 'Imperial']], p.units)}</div>
     <div class="field"><p>Sex (used for the metabolism estimate)</p>${seg('sex', [['m', 'Male'], ['f', 'Female']], p.sex)}</div>
@@ -337,11 +358,23 @@ function profileForm() {
     <div class="field imperial"><p>Height</p><div class="two"><input class="inp" name="ft" inputmode="numeric" aria-label="Feet" value="${inch && Math.floor(inch / 12)}" placeholder="ft"><input class="inp" name="inch" inputmode="numeric" aria-label="Inches" value="${inch && inch % 12}" placeholder="in"></div></div>
     <div class="field"><p>Goal</p>${seg('goal', [['cut', 'Lose fat'], ['maintain', 'Maintain'], ['bulk', 'Build muscle']], p.goal)}</div>
     <div class="field"><p>Your day outside the gym</p>${seg('act', [[1.25, 'Mostly sitting'], [1.35, 'On my feet'], [1.5, 'Physical job']], p.act)}</div>
-    <div class="field"><p>Training split</p>${seg('split', [['ppl', 'Push Pull Legs'], ['ul', 'Upper Lower'], ['full', 'Full body']], p.split)}</div>
-    <div class="field"><p>Training days per week</p>${seg('days', [[3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days)}</div>
+    <div class="field"><p>Training days per week</p>${seg('days', [[3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days)}
+      <p class="small" style="margin:8px 0 0;font-weight:400">Your split is picked from this so every muscle is trained at least twice a week: full body at 3, upper/lower at 4, push/pull/legs from 5.</p></div>
     <div class="btns"><button type="button" class="btn" data-act="save-profile">${S.profile ? 'Save' : 'Build my plan'}</button></div>
     <p class="dim small" style="margin-top:14px;text-align:center">Targets are estimates, not medical advice.</p></form>`;
 }
+
+// Every rule the app applies, in plain words, with where it comes from. Keep in step with base(), burn(), targets() and ROT.
+const SCIENCE = `<details class="sci"><summary>How your numbers are set</summary>
+  <p><b>Calories.</b> Resting metabolism from the Mifflin-St Jeor equation, scaled by your day outside the gym. To lose fat that is cut by 18%, about 0.5% of body weight a week, the pace that best protects muscle. To build it is raised 10%. <i>Mifflin 1990; Garthe 2011; Helms 2014</i></p>
+  <p><b>Self-correction.</b> Formulas are only a starting guess. After 4 weigh-ins across a week, your real trend moves the base by up to 150 kcal a week until your weight changes at the planned rate.</p>
+  <p><b>Protein.</b> 2.2 g per kg when losing fat, 1.8 maintaining, 2.0 building. Muscle gain levels off near 1.6 g/kg; a deficit needs more. <i>Morton 2018; Helms 2014</i></p>
+  <p><b>Fat and carbs.</b> Fat is 28% of calories and never under 0.6 g per kg. Carbs take the rest, so they rise on training days.</p>
+  <p><b>Training calories.</b> Energy costs from the Compendium of Physical Activities, minus what you would burn resting, kept conservative and added back as carbs and a little fat. <i>Ainsworth 2011</i></p>
+  <p><b>Programme.</b> Every muscle at least twice a week, sets ended 1–2 reps short of failure, 2.5 minutes rest on heavy compound lifts. <i>Schoenfeld 2016, 2017</i></p>
+  <p><b>Progression.</b> Add a rep each session until every set reaches the top of the range, then add weight and start the range again.</p>
+  <p><b>Post-workout meal.</b> 0.4 g of protein per kg within about 3 hours. Daily total matters more than timing. <i>Aragon &amp; Schoenfeld 2013</i></p>
+  <p>These are population estimates, not medical advice. Sleep and consistency matter as much as anything here and are not tracked.</p></details>`;
 
 // ───────── workout logger
 let WS = null, tick, restEnd = 0, rung = true, AC, wake;
@@ -367,6 +400,7 @@ function tickFn() {
 function drawWorkout() {
   const a = S.active;
   WS.body.innerHTML = `<div class="wk-head"><div><p class="num" id="wk-time">0:00</p><h2>${esc(a.name)}</h2></div><button class="btn sm" data-act="finish">Finish</button></div>
+  <p class="dim small" style="margin:-6px 0 14px">End each set with 1–2 good reps left. Stopping much earlier makes the set count for less.</p>
   ${a.ex.map((e, i) => {
     const c = CARDIO[e.n], m = EX[e.n] || ['Custom', 8, 12];
     return `<div class="card ex"><div class="ex-head"><div><h3>${esc(e.n)}</h3><p class="dim small">${c ? 'Cardio' : `${m[0]} · ${m[1]}–${m[2]} ${e.n === 'Plank' ? 'sec' : 'reps'}`}</p></div><button class="x" data-act="rm-ex" data-e="${i}" aria-label="Remove ${esc(e.n)}">×</button></div>
@@ -392,8 +426,8 @@ function finish() {
   sheet(`<p class="eyebrow" style="color:var(--train)">+${xp} XP</p><h2>${esc(w.name)} complete</h2>
     <div class="stats"><div><b class="num">${w.min}</b><span>minutes</span></div><div><b class="num">${w.vol ? nf(wOut(w.vol)) : w.sets || '—'}</b><span>${w.vol ? U() + ' moved' : 'sets'}</span></div><div><b class="num">${nf(w.kcal)}</b><span>kcal burned</span></div></div>
     ${prs.length ? `<div class="card" style="background:var(--raise)"><p class="eyebrow">New personal record${prs.length > 1 ? 's' : ''}</p><p style="margin-top:4px;font-weight:600">${prs.map(esc).join(', ')}</p></div>` : ''}
-    <div class="adapted"><p class="eyebrow">Today's targets went up</p><b class="num">+${nf(t.kcal - before.kcal)} kcal</b><p class="small">+${t.c - before.c} g carbs · +${t.p - before.p} g protein · +${t.f - before.f} g fat</p>
-      <p class="dim small" style="margin-top:8px">Today's target is now ${nf(t.kcal)} kcal. Refuel within 2 hours: ${D.refuel.p} g protein and ${D.refuel.c} g carbs.</p></div>
+    <div class="adapted"><p class="eyebrow">Today's targets went up</p><b class="num">+${nf(t.kcal - before.kcal)} kcal</b><p class="small">+${t.c - before.c} g carbs · +${t.f - before.f} g fat · protein stays at ${t.p} g</p>
+      <p class="dim small" style="margin-top:8px">Today's target is now ${nf(t.kcal)} kcal. Next meal within 3 hours: ${D.refuel.p} g protein and ${D.refuel.c} g carbs.</p></div>
     <div class="btns"><button class="btn ghost" data-act="close">Done</button><button class="btn" data-act="log-food">Log a meal</button></div>`);
 }
 
@@ -473,7 +507,7 @@ const drawFD = () => { const { f, s } = FD; $('#fd-s').textContent = s; $('#fd-m
 const ACT = {
   tab(el) { tab = el.dataset.t; render(); $('#view').scrollTop = 0; },
   close() { SHEETS[SHEETS.length - 1]?.close(); },
-  settings() { sheet(`<h2>Your plan</h2>${profileForm()}<p class="eyebrow sect">Backup</p><div class="btns" style="margin-top:0"><button class="btn ghost" data-act="export">Export data</button><label class="btn ghost">Restore<input class="vh" type="file" id="imp" accept=".json,application/json"></label></div><button class="btn danger" style="margin-top:10px" data-act="reset">Erase everything</button>`, { full: true }); },
+  settings() { sheet(`<h2>Your plan</h2>${profileForm()}${SCIENCE}<p class="eyebrow sect">Backup</p><div class="btns" style="margin-top:0"><button class="btn ghost" data-act="export">Export data</button><label class="btn ghost">Restore<input class="vh" type="file" id="imp" accept=".json,application/json"></label></div><button class="btn danger" style="margin-top:10px" data-act="reset">Erase everything</button>`, { full: true }); },
   'save-profile'(el) {
     const f = Object.fromEntries(new FormData(el.form)), imp = f.units === 'lb', age = num(f.age);
     const cm = imp ? (num(f.ft) * 12 + num(f.inch)) * 2.54 : num(f.cm), kg = imp ? num(f.w) / 2.20462 : num(f.w);
@@ -481,10 +515,10 @@ const ACT = {
     if (!(kg >= 30 && kg <= 300)) return toast('Check your weight');
     if (!(cm >= 120 && cm <= 230)) return toast('Check your height');
     const first = !S.profile;
-    S.profile = { units: f.units, sex: f.sex, age, cm, kg, goal: f.goal, act: +f.act, split: f.split, days: +f.days };
+    S.profile = { units: f.units, sex: f.sex, age, cm, kg, goal: f.goal, act: +f.act, days: +f.days };
     if (first) S.since = today();
     logWeight(kg); closeAll(); render(); $('#view').scrollTop = 0;
-    toast(first ? `Plan built: ${nf(base().kcal)} kcal base` : 'Plan updated');
+    toast(goalOf() !== f.goal ? 'Under 18: calories are set to maintenance, not a deficit' : first ? `Plan built: ${nf(base().kcal)} kcal base` : 'Plan updated');
   },
   export() { // share sheet where the phone offers it (HTTPS), plain download otherwise
     const file = new File([JSON.stringify(S)], `tandem-${today()}.json`, { type: 'application/json' });
@@ -496,14 +530,15 @@ const ACT = {
   'weigh-save'() { const kg = wIn(num($('#wv').value)); if (!(kg >= 30 && kg <= 300)) return toast('Check your weight'); logWeight(kg); closeAll(); render(); },
   start(el) {
     if (S.active && S.active.name !== el.dataset.n) toast(`Finish or discard ${S.active.name} first`);
-    if (!S.active) { const n = el.dataset.n; S.active = { id: Date.now(), name: n, start: Date.now(), ex: (TPL[n] || []).map(mkEx) }; save(); }
+    if (!S.active) { const n = el.dataset.n; S.active = { id: Date.now(), name: n, start: Date.now(), ex: (TPL[n] || []).map(([x, c]) => mkEx(x, c)) }; save(); }
     openWorkout();
   },
   resume: openWorkout,
   check(el) {
     const e = S.active.ex[el.dataset.e], s = e.sets[el.dataset.s];
     if (!s.done && !s.r) return toast(CARDIO[e.n] ? 'Add minutes first' : 'Add reps first');
-    s.done = !s.done; restEnd = s.done && !CARDIO[e.n] ? Date.now() + 9e4 : 0; rung = !restEnd;
+    // Heavy compound lifts (ranges starting at 8 reps or fewer) get 2.5 min: longer rests beat short ones for size and strength (Schoenfeld 2016).
+    s.done = !s.done; restEnd = s.done && !CARDIO[e.n] ? Date.now() + ((EX[e.n] || [0, 10])[1] <= 8 ? 15e4 : 9e4) : 0; rung = !restEnd;
     try { AC ||= new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch { } // unlocked by this tap so the rest-end sound can play
     save(); drawWorkout();
   },
@@ -578,13 +613,21 @@ document.addEventListener('focusout', () => setTimeout(() => { if (!document.act
 // self-check: open index.html#test and read the console
 if (location.hash === '#test') {
   const keep = S, ok = (c, m) => console[c ? 'log' : 'error']((c ? 'PASS ' : 'FAIL ') + m), d = today();
-  S = blank(); S.profile = { units: 'kg', sex: 'm', age: 30, cm: 180, kg: 80, goal: 'cut', act: 1.35, split: 'ppl', days: 4 };
+  S = blank(); S.profile = { units: 'kg', sex: 'm', age: 30, cm: 180, kg: 80, goal: 'cut', act: 1.35, days: 4 };
   const b = base(); ok(b.kcal === 1970 && b.p === 176, `cut base 1970 kcal / 176 g protein (got ${b.kcal} / ${b.p})`);
   ok(Math.abs(b.p * 4 + b.c * 4 + b.f * 9 - b.kcal) < 15, 'macros add up to calories');
   const w = { start: 0, end: 36e5, ex: [{ n: 'Squat', sets: Array(15).fill({ w: 100, r: 5, done: true }) }, { n: 'Run', sets: [{ r: 20, done: true }] }] }, k = burn(w);
-  ok(k.kcal === 448 && k.min === 60, `60 min lift + run burns 448 kcal (got ${k.kcal}, ${k.min} min)`);
+  ok(k.kcal === 421 && k.min === 60, `60 min lift + run burns 421 kcal (got ${k.kcal}, ${k.min} min)`);
   ok(burn({ ...w, end: 36e6 }).min === 80, 'a timer left running is capped by sets done');
-  const t = targets([{ ...k }]); ok(t.kcal === b.kcal + 448 && t.c > b.c + 70 && t.p > b.p, 'workout raises calories, carbs and protein');
+  const t = targets([{ ...k }]); ok(t.kcal === b.kcal + 421 && t.c > b.c + 70 && t.p === b.p, 'workout raises calories and carbs, protein holds');
+  S.profile.kg = 140; ok(base().p === Math.round(30 * 1.8 ** 2 * 2.2), 'protein is capped at BMI 30 body weight'); S.profile.kg = 80;
+  S.profile.age = 16; ok(base().kcal > b.kcal + 300, 'under 18 gets maintenance, not a deficit'); S.profile.age = 30;
+  for (const d of [3, 4, 5, 6]) { // weekly hard sets per session type must give each major muscle 2+ sessions
+    const days = PATTERN[d].length, per = {}; ROT[d].forEach((s, i) => { const hits = Math.ceil((days - i) / ROT[d].length); for (const [x] of TPL[s]) per[EX[x][0]] = (per[EX[x][0]] || 0) + hits; });
+    ok(['Chest', 'Back', 'Legs', 'Shoulders'].every(m => per[m] >= 2), `${d} days a week trains chest, back, legs and shoulders at least twice`);
+  }
+  const bwLast = { n: 'Pull-Up', sets: [{ w: 0, r: 10 }, { w: 0, r: 10 }] }; S.workouts = [{ ex: [bwLast], date: d, prs: [], vol: 0, sets: 2, kcal: 0, cardioK: 0 }];
+  ok(mkEx('Pull-Up', 3).sets.map(s => s.r).join() === '11,11,11', 'bodyweight lifts keep adding reps and fill the planned sets'); S.workouts = [];
   const ws = [0, 3, 6, 9].map(i => ({ date: addDays(d, i - 9), kg: 80 - i * .05 }));
   ok(Math.abs(trendRate(ws) + .35) < .01, 'trend reads -0.35 kg/week'); ok(trendRate(ws.slice(2)) === null, 'trend waits for enough data');
   S.weights = ws; adaptCheck(); ok(S.adapt === -50, `slow cut trims the base by 50 kcal (got ${S.adapt})`);
