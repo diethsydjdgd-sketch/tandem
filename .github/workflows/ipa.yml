@@ -16,12 +16,14 @@ jobs:
         run: |
           mkdir www && cp -r index.html app.js sw.js manifest.webmanifest icon-180.png icon-512.png vendor www/
           npm init -y >/dev/null
-          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 @capgo/capacitor-health@7
           npx cap init Tandem com.tandem.app --web-dir www
           npx cap add ios
           sips -z 1024 1024 icon-512.png --out ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Scan barcodes and take progress photos.'" ios/App/App/Info.plist
           /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Choose progress photos.'" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSHealthShareUsageDescription string 'Reads your steps, sleep and weight to set your targets.'" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSHealthUpdateUsageDescription string 'Saves the weigh-ins you log.'" ios/App/App/Info.plist
           npx cap sync ios
       - name: Build (unsigned)
         run: |
@@ -31,6 +33,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -40
           mkdir Payload && cp -r build/Build/Products/Release-iphoneos/App.app Payload/
           test -f Payload/App.app/App && test -f Payload/App.app/public/index.html   # binary and web app are both inside
+          # HealthKit needs its entitlement inside the app; an ad-hoc signature carries it for Sideloadly to re-sign
+          printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.developer.healthkit</key><true/><key>application-identifier</key><string>com.tandem.app</string></dict></plist>' > ent.plist
+          codesign --force --deep --sign - --entitlements ent.plist Payload/App.app
+          codesign -d --entitlements - Payload/App.app | grep -q healthkit
           zip -qry "$GITHUB_WORKSPACE/Tandem.ipa" Payload
       - name: Publish to the "ipa" release
         env:

@@ -105,7 +105,7 @@ const FOODS = [
 
 // ───────── state
 const KEY = 'tandem.v1';
-function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, photos: [], meals: [], holiday: false, alerts: false, adapt: 0, adaptAt: null }; }
+function blank() { return { profile: null, since: today(), workouts: [], active: null, food: {}, custom: [], weights: [], sleep: {}, steps: {}, water: {}, photos: [], meals: [], holiday: false, alerts: false, health: false, adapt: 0, adaptAt: null }; }
 function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY))); } catch { return blank(); } }
 let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Storage is full or blocked, so changes are not being saved'); } };
@@ -693,7 +693,7 @@ const drawFD = () => { const { f, s } = FD; $('#fd-s').textContent = s; $('#fd-m
 const ACT = {
   tab(el) { tab = el.dataset.t; render(); $('#view').scrollTop = 0; rise([...$('#view').children]); pop($(`#tabs [data-t="${tab}"] svg`)); },
   close() { SHEETS[SHEETS.length - 1]?.close(); },
-  settings() { sheet(`<h2>Your plan</h2>${profileForm()}${SCIENCE}<p class="eyebrow sect">Backup</p><div class="btns" style="margin-top:0"><button class="btn ghost" data-act="export">Export data</button><label class="btn ghost">Restore<input class="vh" type="file" id="imp" accept=".json,application/json"></label></div><button class="btn danger" style="margin-top:10px" data-act="reset">Erase everything</button>`, { full: true }); },
+  settings() { sheet(`<h2>Your plan</h2>${profileForm()}${SCIENCE}${HK ? `<p class="eyebrow sect">Apple Health</p><button class="btn ghost" data-act="health">${S.health ? 'Sync now' : 'Connect Apple Health'}</button><p class="dim small" style="margin-top:8px">Steps, sleep and weigh-ins are read from Health. Weigh-ins you log here are saved to it. Nothing leaves your phone.</p>` : ''}<p class="eyebrow sect">Backup</p><div class="btns" style="margin-top:0"><button class="btn ghost" data-act="export">Export data</button><label class="btn ghost">Restore<input class="vh" type="file" id="imp" accept=".json,application/json"></label></div><button class="btn danger" style="margin-top:10px" data-act="reset">Erase everything</button>`, { full: true }); },
   'save-profile'(el) {
     const f = Object.fromEntries(new FormData(el.form)), imp = f.units === 'lb', age = num(f.age);
     const cm = imp ? (num(f.ft) * 12 + num(f.inch)) * 2.54 : num(f.cm), kg = imp ? num(f.w) / 2.20462 : num(f.w);
@@ -706,6 +706,7 @@ const ACT = {
     logWeight(kg); closeAll(); render(); $('#view').scrollTop = 0;
     toast(goalOf() !== f.goal ? 'Under 18: calories are set to maintenance, not a deficit' : first ? `Plan built: ${nf(base().kcal)} kcal base` : 'Plan updated');
   },
+  health() { healthSync(true); },
   export() { // share sheet where the phone offers it (HTTPS), plain download otherwise
     const file = new File([JSON.stringify(S)], `tandem-${today()}.json`, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => { });
@@ -826,6 +827,7 @@ function logWeight(kg) {
   const d = today(), i = S.weights.findIndex(w => w.date === d);
   i < 0 ? S.weights.push({ date: d, kg }) : S.weights[i].kg = kg;
   if (S.profile) S.profile.kg = kg; adaptCheck(); save();
+  if (S.health) HK?.('saveSample', { dataType: 'weight', value: kg }).catch(() => { });
 }
 function drawEx(q) {
   q = q.trim(); const names = [...Object.keys(EX), ...Object.keys(CARDIO)].filter(n => n.toLowerCase().includes(q.toLowerCase()));
@@ -860,7 +862,7 @@ document.addEventListener('change', e => {
   }).catch(() => toast('That file is not a Tandem backup'));
 });
 // Coming back to the app: refresh for a new day, but never while a form is on screen (re-rendering would wipe what was typed).
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (WS) awake(); if (S.profile && !SHEETS.length) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (WS) awake(); if (S.profile && !SHEETS.length) render(); healthSync(); });
 // Nothing here should ever scroll the window itself. iOS pans it to reveal a focused field and can leave it panned, which misaligns taps.
 document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input')) scrollTo(0, 0); }, 60));
 
@@ -901,8 +903,42 @@ if (location.hash === '#test') {
   ok(Math.abs(trendRate(ws) + .35) < .01, 'trend reads -0.35 kg/week'); ok(trendRate(ws.slice(2)) === null, 'trend waits for enough data');
   S.weights = ws; adaptCheck(); ok(S.adapt === -50, `slow cut trims the base by 50 kcal (got ${S.adapt})`);
   ok(fits({ kcal: 500, p: 60, f: 10 }, t)[0].f[3] > 20, 'best fit for a protein gap is protein-dense');
+  { // two sources overlap by an hour: 23:00-03:00 and 02:00-07:00 is 8 h, the time in bed is ignored
+    const t = h => new Date(2026, 0, 5, h).toISOString(), z = sleepByDay([{ sleepState: 'deep', startDate: t(-1), endDate: t(3) }, { sleepState: 'asleep', startDate: t(2), endDate: t(7) }, { sleepState: 'inBed', startDate: t(-2), endDate: t(8) }]);
+    ok(z['2026-01-05'] === 8 && Object.keys(z).length === 1, `overlapping sleep sources count once (got ${JSON.stringify(z)})`);
+  }
   S = keep;
 }
+// Apple Health, in the native iPhone build only (a web page has no access to it).
+const HK = window.Capacitor?.isNativePlatform?.() ? (m, o = {}) => Capacitor.nativePromise('Health', m, o) : null;
+// Sleep samples to hours per day, keyed by the day you woke up. Watch and phone can both record a night, so overlaps count once.
+function sleepByDay(samples) {
+  const out = {}; let end = 0;
+  samples.filter(s => ['asleep', 'rem', 'deep', 'light'].includes(s.sleepState)).map(s => [+new Date(s.startDate), +new Date(s.endDate)]).sort((a, b) => a[0] - b[0]).forEach(([a, b]) => {
+    a = Math.max(a, end); if (b <= a) return; end = b;
+    const k = dk(new Date(b + 6 * 36e5)); out[k] = (out[k] || 0) + (b - a) / 36e5; // sleep ending after 6 pm belongs to the next day
+  });
+  for (const k in out) out[k] = Math.min(16, Math.round(out[k] * 4) / 4);
+  return out;
+}
+async function healthSync(ask) {
+  if (!HK || !(S.health || ask)) return;
+  try {
+    if (ask) { await HK('requestAuthorization', { read: ['steps', 'sleep', 'weight'], write: ['weight'] }); S.health = true; }
+    const endDate = new Date().toISOString(), from = n => new Date(addDays(today(), -n) + 'T00:00').toISOString();
+    for (const b of (await HK('queryAggregated', { dataType: 'steps', startDate: from(6), endDate, bucket: 'day', aggregation: 'sum' })).samples)
+      if (b.value > 0) S.steps[dk(new Date((+new Date(b.startDate) + +new Date(b.endDate)) / 2))] = Math.round(b.value);
+    Object.assign(S.sleep, sleepByDay((await HK('readSamples', { dataType: 'sleep', startDate: from(6), endDate, limit: 2000 })).samples));
+    let added = 0;
+    for (const w of (await HK('readSamples', { dataType: 'weight', startDate: from(30), endDate, limit: 200 })).samples) {
+      const date = dk(new Date(w.startDate));
+      if (w.value > 20 && !S.weights.some(x => x.date === date)) added = S.weights.push({ date, kg: Math.round(w.value * 10) / 10 });
+    }
+    if (added) { S.weights.sort((a, b) => a.date < b.date ? -1 : 1); if (S.profile) S.profile.kg = S.weights.at(-1).kg; adaptCheck(); }
+    save(); if (ask) { closeAll(); toast('Apple Health connected'); } if (S.profile && !SHEETS.length) render();
+  } catch (e) { if (ask) toast('Apple Health did not connect'); console.warn('health', e); }
+}
+healthSync();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   // An installed web app has no reload button, so load a new release as soon as it's safe: at once if nothing is being typed,
   // otherwise when the app is next put away. Fires only when sw.js changes, so bump its cache name with every release.
