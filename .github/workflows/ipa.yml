@@ -1,0 +1,40 @@
+name: Build iOS .ipa
+# Wraps the web app in a native shell (Capacitor) on a Mac runner and publishes an unsigned
+# Tandem.ipa to the "ipa" release. Sideloadly signs it with your Apple ID when installing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wrap the web app
+        run: |
+          mkdir www && cp -r index.html app.js sw.js manifest.webmanifest icon-180.png icon-512.png vendor www/
+          npm init -y >/dev/null
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npx cap init Tandem com.tandem.app --web-dir www
+          npx cap add ios
+          sips -z 1024 1024 icon-512.png --out ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Scan barcodes and take progress photos.'" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Choose progress photos.'" ios/App/App/Info.plist
+          npx cap sync ios
+      - name: Build (unsigned)
+        run: |
+          cd ios/App
+          if [ -d App.xcworkspace ]; then SRC="-workspace App.xcworkspace"; else SRC="-project App.xcodeproj"; fi
+          xcodebuild $SRC -scheme App -configuration Release -sdk iphoneos -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -40
+          mkdir Payload && cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          test -f Payload/App.app/App && test -f Payload/App.app/public/index.html   # binary and web app are both inside
+          zip -qry "$GITHUB_WORKSPACE/Tandem.ipa" Payload
+      - name: Publish to the "ipa" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ipa --yes --cleanup-tag || true
+          gh release create ipa Tandem.ipa --title "Tandem for iPhone (sideload)" --notes "Unsigned build of ${GITHUB_SHA::7}. Install with Sideloadly."
